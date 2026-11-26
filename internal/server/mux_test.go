@@ -254,6 +254,54 @@ func TestPageViewAndRaw(t *testing.T) {
 	}
 }
 
+// TestSVGPageViewRoutes pins the svg seam: the pageview iframe hosts the
+// derived viewer at /view (not /raw), /raw stays byte-for-byte, and the
+// viewer shell wires its fetch/base to the raw endpoint.
+func TestSVGPageViewRoutes(t *testing.T) {
+	env := newTestEnv(t)
+	wsID := env.workspaceID(t)
+
+	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1200"><rect width="2400" height="1200" fill="#fff"/><circle cx="600" cy="600" r="300" fill="#5e81ac"/></svg>`
+	if _, err := env.store.CreatePage(wsID, "Morning Loop", "", "", "published", "svg", "", "", nil); err != nil {
+		t.Fatalf("create page: %v", err)
+	}
+	dir := filepath.Join(env.dataDir, "store", "alpha")
+	os.MkdirAll(dir, 0755)
+	os.WriteFile(filepath.Join(dir, "morning-loop.svg"), []byte(svg), 0644)
+
+	// Page view points the iframe at the derived view, not raw bytes.
+	view := env.get(t, "/page/morning-loop").Body.String()
+	for _, want := range []string{`src="/page/morning-loop/view"`, `href="/page/morning-loop/raw"`} {
+		if !strings.Contains(view, want) {
+			t.Errorf("svg page view missing %q", want)
+		}
+	}
+	if strings.Contains(view, `src="/page/morning-loop/raw"`) {
+		t.Error("svg page view must not point the iframe at /raw")
+	}
+
+	// Viewer shell: stage + toolbar present, base/fetch pinned to raw.
+	doc := env.get(t, "/page/morning-loop/view")
+	if doc.Code != 200 {
+		t.Fatalf("view status = %d, want 200", doc.Code)
+	}
+	if ct := doc.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("view content-type = %q, want text/html", ct)
+	}
+	body := doc.Body.String()
+	for _, want := range []string{`id="stage"`, `id="zFit"`, `<base href="/page/morning-loop/raw">`, `image/svg+xml`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("svg viewer missing %q", want)
+		}
+	}
+
+	// Raw keeps serving the exact bytes (pop-out parity).
+	raw := env.get(t, "/page/morning-loop/raw")
+	if got := raw.Body.String(); got != svg {
+		t.Error("svg raw body not byte-for-byte")
+	}
+}
+
 func TestSearchAPIOverPages(t *testing.T) {
 	env := newTestEnv(t)
 	wsID := env.workspaceID(t)

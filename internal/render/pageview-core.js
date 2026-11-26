@@ -10,6 +10,7 @@
   // Excalidraw element anchors carry path "excalidraw:<elementId>".
 
   var EX_PREFIX = 'excalidraw:';
+  var SVG_PREFIX = '#board > svg';
 
   // exIdOf returns the scene element id for an excalidraw anchor path,
   // or null for any other path.
@@ -33,6 +34,7 @@
     if (a.kind === 'element') {
       var p = a.path || '';
       if (p.slice(0, EX_PREFIX.length) === EX_PREFIX) return 'shape in drawing';
+      if (p.slice(0, SVG_PREFIX.length) === SVG_PREFIX) return 'shape in drawing';
       return p || 'element';
     }
     return 'whole page';

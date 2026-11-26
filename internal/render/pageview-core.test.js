@@ -38,6 +38,7 @@ test('firstAnchorLabel reads like a human wrote it', () => {
   assert.equal(Core.firstAnchorLabel({ kind: 'text', quote: '', path: '#p' }), '#p');
   assert.equal(Core.firstAnchorLabel({ kind: 'text' }), 'text selection');
   assert.equal(Core.firstAnchorLabel({ kind: 'element', path: 'excalidraw:r1' }), 'shape in drawing');
+  assert.equal(Core.firstAnchorLabel({ kind: 'element', path: '#board > svg > g > circle' }), 'shape in drawing');
   assert.equal(Core.firstAnchorLabel({ kind: 'element', path: '#id' }), '#id');
   assert.equal(Core.firstAnchorLabel({ kind: 'element', path: '' }), 'element');
   assert.equal(Core.firstAnchorLabel({ kind: 'document' }), 'whole page');

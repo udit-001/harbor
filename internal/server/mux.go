@@ -599,10 +599,10 @@ func handlePageAssets(store *db.Store) http.HandlerFunc {
 
 // handlePageViewDoc serves derived views the pageview iframe can host:
 // text-frame formats render from their source (markdown via goldmark, text as
-// styled <pre>), excalidraw gets the vendored read-only viewer shell. The
-// stored file is never touched — the view is derived on read, raw bytes remain
-// at /raw (pop-out shows them). Native formats don't route here; the iframe
-// points at /raw directly.
+// styled <pre>), excalidraw gets the vendored read-only viewer shell, svg gets
+// a zoom/pan stage over the drawing's live DOM. The stored file is never
+// touched — the view is derived on read, raw bytes remain at /raw (pop-out
+// shows them). html/pdf/image don't route here; the iframe points at /raw.
 func handlePageViewDoc(store *db.Store, dataDir string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page, err := store.PageBySlug(r.PathValue("slug"))
@@ -617,6 +617,17 @@ func handlePageViewDoc(store *db.Store, dataDir string) http.HandlerFunc {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			rawURL := "/page/" + page.Slug + "/raw"
 			_, _ = w.Write([]byte(render.ExcalidrawView(render.PageMeta{Slug: page.Slug, Title: page.Title, Format: page.Format}, rawURL)))
+			return
+		}
+
+		// SVG: same fetch-it-yourself seam as excalidraw — a zoom/pan stage over
+		// live DOM (comment capture, jumps, and tour markers all keep working).
+		// A bare SVG document renders at whatever intrinsic size it wants; the
+		// stage gives fit / 100% / zoom / pan instead. /raw stays byte-for-byte.
+		if page.Format == extract.ArtifactSVG {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			rawURL := "/page/" + page.Slug + "/raw"
+			_, _ = w.Write([]byte(render.SVGView(render.PageMeta{Slug: page.Slug, Title: page.Title, Format: page.Format}, rawURL)))
 			return
 		}
 
@@ -690,12 +701,13 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 			}
 		}
 
-		// The iframe src follows the view family: native formats (html/pdf/svg/
-		// image) serve their raw bytes; text-frame formats (markdown/text) get
-		// the derived view. Pop-out always targets the raw bytes.
+		// The iframe src follows the view family: native formats (html/pdf/
+		// image) serve their raw bytes; text-frame formats (markdown/text),
+		// excalidraw, and svg get the derived view. Pop-out always targets the
+		// raw bytes.
 		iframeURL := "/page/" + page.Slug + "/raw"
 		switch page.Format {
-		case extract.ArtifactMarkdown, extract.ArtifactText, extract.ArtifactExcalidraw:
+		case extract.ArtifactMarkdown, extract.ArtifactText, extract.ArtifactExcalidraw, extract.ArtifactSVG:
 			iframeURL = "/page/" + page.Slug + "/view"
 		}
 		data := render.PageViewData{
@@ -713,6 +725,10 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 			FeedbackOpen: openFb,
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		// The shell embeds behavior (inline JS) and live state (open-comment
+		// badge) — after a harbor rebuild an open tab must not keep serving the
+		// old document from memory/cache. Revalidate every time.
+		w.Header().Set("Cache-Control", "no-cache")
 		_, _ = w.Write([]byte(render.PageView(data)))
 	}
 }

@@ -188,7 +188,7 @@ func commentPanelMarkup() string {
 <div class="fixed z-50 w-72 max-w-[92vw] overflow-hidden rounded-md border border-[var(--border)] bg-[var(--surface)] shadow-[0_1px_2px_rgba(46,52,64,.06),0_6px_16px_-4px_rgba(46,52,64,.16),0_20px_44px_-14px_rgba(46,52,64,.26)]" id="cpInline" role="dialog" aria-label="Comment" aria-hidden="true" hidden>
   <div class="flex items-center gap-2 border-b border-[var(--hair)] px-4 py-3">
     <span class="text-[13px] font-semibold text-[var(--strong)]" id="cpInlineTitle">Comment</span>
-    <span class="flex-1 truncate text-[11px] text-[var(--muted)]" id="cpInlineWhere"></span>
+    <span class="flex-1 truncate text-[11px] text-[var(--muted)]" id="cpInlineWhere" title=""></span>
     <button type="button" class="icon-btn ml-auto" id="cpInlineClose" aria-label="Discard comment" title="Cancel">` + iconClose() + `</button>
   </div>
   <div class="p-4">

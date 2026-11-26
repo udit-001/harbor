@@ -32,14 +32,17 @@ derived on read. Seven formats across three **view families**:
 
 | Family | Formats | Serving |
 |---|---|---|
-| native | html · pdf · svg · image | `/raw` serves the bytes; browser renders |
-| text-frame | markdown · text | `/view` derives a render (goldmark / styled `<pre>`) from the source |
-| app | excalidraw | `/view` hosts the vendored read-only viewer (`internal/web/excalidraw/`) |
+| native | html · pdf · image | `/raw` serves the bytes; browser renders |
+| derived view | markdown · text | `/view` derives a render (goldmark / styled `<pre>`) from the source |
+| hosted viewer | excalidraw · svg | `/view` hosts an interactive viewer (vendored excalidraw bundle / SVG zoom-pan stage) |
 
 Managed store filename is `<slug>.<format>` — stage and commit under that name.
 The pageview iframe src follows the family; pop-out always targets `/raw`.
-Non-html formats anchor whole-page comments only (no DOM inside the iframe to
-path against) and never show the what-changed tour.
+The SVG viewer injects the drawing as live DOM into a zoom/pan stage (fit /
+100% / ± zoom / drag-pan), so element comments and tour markers still work on
+it; `<base href>` pins the drawing's relative refs to `/raw`. Excalidraw and
+svg anchor whole-page comments through the shell drawer plus DOM/viewer
+bridges respectively.
 
 ## Rendering
 

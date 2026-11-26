@@ -65,7 +65,9 @@
     });
   }
   // Transient status toast (bottom of the shell). Live region so assistive tech hears it.
+  // Replaces any visible toast — overlapping messages just linger otherwise.
   function toast(msg){
+    document.querySelectorAll('.pv-toast').forEach(function(t){ if(t.parentNode) t.parentNode.removeChild(t); });
     var t=document.createElement('div'); t.className='pv-toast'; t.setAttribute('role','status'); t.textContent=msg;
     document.body.appendChild(t);
     requestAnimationFrame(function(){ t.classList.add('show'); });
@@ -98,7 +100,7 @@
   if(filterSeg){ moveChipThumb(); filterSeg.classList.add('thumb-ready'); }
   window.addEventListener('resize',function(){ moveChipThumb(); });
   chips.forEach(function(ch){ ch.addEventListener('click',function(){ filter=ch.dataset.filter; refreshChips(); loadList(); }); });
-  if(EXCAL){ var cap=document.getElementById('cpCapture'); if(cap) cap.textContent='Click a shape in the drawing to anchor your comment — then type and post.'; }
+  if(EXCAL || (window.__harbor && window.__harbor.format==='svg')){ var cap=document.getElementById('cpCapture'); if(cap) cap.textContent='Click a shape in the drawing to anchor your comment — then type and post.'; }
   newBtn.addEventListener('click',function(){ resetCompose(); showView('compose'); body.focus(); });
   cancelBtn.addEventListener('click',function(){ showView('list'); loadList(); });
   refreshChips();
@@ -127,8 +129,11 @@
     var cw=inlineBox.offsetWidth||288, ch=inlineBox.offsetHeight||212, margin=12;
     var left=Math.max(8,Math.min(fr.left+rect.left+rect.width/2-cw/2, window.innerWidth-cw-8));
     inlineBox.style.transform=''; inlineBox.style.top=''; inlineBox.style.left='';
-    var ty=fr.top+rect.top;
-    if(ty>ch+margin){ inlineBox.style.top=(ty-ch-margin)+'px'; } else { inlineBox.style.top=(ty+rect.height+margin)+'px'; }
+    var ty=fr.top+rect.top, top;
+    if(ty>ch+margin){ top=ty-ch-margin; } else { top=ty+rect.height+margin; }
+    // Stay on screen: tall boxes near the bottom edge must clamp up, not overflow.
+    top=Math.max(8, Math.min(top, window.innerHeight-ch-8));
+    inlineBox.style.top=top+'px';
     inlineBox.style.left=left+'px';
   }
   function positionInlineFor(el){
@@ -146,12 +151,23 @@
     if(!r.el) return false;
     positionInlineFor(r.el); return true;
   }
-  function showInline(){
+  function showInline(keepDraft){
     if(!state.anchor && state.type!=='element') return; // needs an anchor
     if(window.harborModes) window.harborModes.set('comment');
     hideAfford();
     inlineErr.hidden=true; inlineErr.textContent='';
-    inlineWhere.textContent=state.quote||state.anchor||'whole page';
+    // A fresh anchor starts a fresh draft. The body and title still hold the
+    // previous compose (or the last multi-spot/edit label), so without this a
+    // new element opens the box pre-filled with text meant for the old spot —
+    // one stray click away from posting it onto the wrong thing. Editing an
+    // existing comment keeps its body: openEdit passes keepDraft.
+    if(!keepDraft){ inlineBody.value=''; inlineTitle.textContent='Comment'; }
+    // Human "where" line: a raw selector is reference data, not reading copy.
+    // Drawings get a plain label; the exact selector stays in the tooltip.
+    var where=state.quote||state.anchor||'whole page';
+    if(!state.quote && state.anchor && state.anchor.indexOf('#board > svg')===0){ where='Shape in drawing'; }
+    inlineWhere.textContent=where;
+    inlineWhere.title=state.anchor||'';
     clearTimeout(hideInline._t);
     inlineBox.hidden=false; inlineBox.setAttribute('aria-hidden','false');
     inlineBox.classList.remove('show'); void inlineBox.offsetWidth; inlineBox.classList.add('show');
@@ -194,7 +210,10 @@
   function setPageCursor(on){ try{ var d=frame.contentDocument; if(d&&d.body){ d.body.style.cursor = on ? 'crosshair' : ''; } }catch(_){} }
   function ensurePinStyle(){
     try{ var d=frame.contentDocument; if(!d||!d.head) return;
-      if(!window.__cpPinStyle){ window.__cpPinStyle=d.createElement('style'); window.__cpPinStyle.textContent='.cp-collect-pin{outline:2px dashed rgba(191,97,106,.9)!important;outline-offset:1px!important;box-shadow:inset 0 0 0 3000px rgba(191,97,106,.06)!important;cursor:pointer!important;transition:box-shadow .12s ease,outline-color .12s ease}'; d.head.appendChild(window.__cpPinStyle); }
+      if(!window.__cpPinStyle){ window.__cpPinStyle=d.createElement('style'); window.__cpPinStyle.textContent='.cp-collect-pin{outline:2px dashed rgba(191,97,106,.9)!important;outline-offset:1px!important;box-shadow:inset 0 0 0 3000px rgba(191,97,106,.06)!important;cursor:pointer!important;transition:box-shadow .12s ease,outline-color .12s ease}'+
+        // SVG shapes can't paint outline/box-shadow — glow fallback outside the
+        // svg viewer (which draws overlay boxes instead).
+        'svg .cp-collect-pin:not(#board *){outline:none!important;box-shadow:none!important;filter:drop-shadow(0 0 2px rgba(191,97,106,.9)) drop-shadow(0 0 3px rgba(191,97,106,.45))!important}'; d.head.appendChild(window.__cpPinStyle); }
     }catch(_){}
   }
   function reindexPins(){ for(var i=0;i<collectSet.length;i++){ if(collectSet[i].el) collectSet[i].el.setAttribute('data-cp-pin',String(i)); } }
@@ -248,11 +267,14 @@
   // Selection popup "＋ Add": append this selection to a multi-spot set and
   // enter the gathering state (picker cursor + N-spots chip + dashed pins).
   function addToSetFromSelection(){
+    // Element pend (svg pill): pin the shape and arm gather mode.
+    var pc=pendingComment;
+    if(pc && !pc.quote){ hideAfford(); addPin({kind:'element',path:pc.anchor,quote:''}); setCollecting(true); showHeader(); return; }
     // Prefer the snapshot captured when the pill appeared (showAfford) over a
     // live re-read: a shell mousedown on the pill can collapse the iframe
     // selection in some browsers, so the live selection is not reliable here.
-    var pc=pendingComment, text='', path='';
-    if(pc && pc.quote){ text=pc.quote; path=pc.anchor; }
+    var pc2=pendingComment, text='', path='';
+    if(pc2 && pc2.quote){ text=pc2.quote; path=pc2.anchor; }
     else {
       const w=frame.contentWindow, sel=w&&w.getSelection();
       text=sel?sel.toString().trim():'';
@@ -314,7 +336,9 @@
       hint.style.cssText='position:fixed;top:60px;right:16px;z-index:900;max-width:280px;padding:10px 14px;border-radius:10px;'+
         'background:var(--surface);border:1px solid var(--border);box-shadow:0 6px 18px rgba(46,52,64,.18);'+
         'color:var(--text);font:400 12.5px/1.55 var(--font);opacity:0;transform:translateY(-4px);transition:opacity .2s ease,transform .2s ease';
-      hint.innerHTML='<b style="color:var(--strong)">Leave feedback for your agent.</b> Select text in the page '+
+      // Drawings have no text to select: there the verb is "click a shape".
+      var pickVerb=(EXCAL || (window.__harbor && window.__harbor.format==='svg')) ? 'Click a shape in the page ' : 'Select text in the page ';
+      hint.innerHTML='<b style="color:var(--strong)">Leave feedback for your agent.</b> '+pickVerb+
         'or use the comments button — it reads the queue and fixes things.'+
         '<button type="button" id="cpHintOk" style="display:block;margin-top:6px;border:0;background:none;padding:0;cursor:pointer;'+
         'color:var(--acc);font:600 12px var(--font)">Got it</button>';
@@ -398,7 +422,12 @@
       '::selection{background:'+tint+'!important}'+
       '.cp-hover{outline:2px solid '+accent+'!important;outline-offset:-2px!important;cursor:pointer!important}'+
       '.cp-anchored{outline:2px solid '+accent+'!important;outline-offset:1px!important;'+
-        'box-shadow:0 0 0 2px '+tint+'!important;border-radius:2px;transition:box-shadow .12s ease,outline-color .12s ease}';
+        'box-shadow:0 0 0 2px '+tint+'!important;border-radius:2px;transition:box-shadow .12s ease,outline-color .12s ease}'+
+      // SVG children aren't CSS boxes — outline/box-shadow don't paint on them.
+      // Inside the svg viewer, overlay boxes (.hb) carry the html-page look;
+      // this glow is the fallback for svg figures embedded in html pages.
+      'svg .cp-hover:not(#board *){outline:none!important;filter:drop-shadow(0 0 2px '+accent+') drop-shadow(0 0 3px '+tint+')!important}'+
+      'svg .cp-anchored:not(#board *){outline:none!important;box-shadow:none!important;filter:drop-shadow(0 0 2px '+accent+') drop-shadow(0 0 4px '+tint+')!important}';
     doc.head.appendChild(pickStyle);
   }
   function dropPickStyle(){
@@ -413,6 +442,21 @@
   // is never a surprise. Clear detaches back to a whole-page comment; closing
   // the panel returns clicks to the page entirely.
   function canPickElement(){ return open; }
+  // On svg pages, the canvas backdrop is the drawing's <body>, not a part of
+  // the drawing: a full-canvas background rect (or path) sits under every
+  // empty-area click, and without this rule clicking blank space anchors the
+  // whole drawing at once. Backdrop, bare <svg> root, and the viewer's stage
+  // chrome all count as background → the pick is a no-op (aim at a shape).
+  // HTML pages are untouched: the format guard returns false immediately.
+  function svgBackdropHit(el){
+    if(!el||el.nodeType!==1||!el.closest) return false;
+    if(!window.__harbor||window.__harbor.format!=='svg') return false;
+    var svg=el.closest('svg');
+    if(!svg) return true;                 // stage chrome outside the drawing
+    if(el===svg) return true;             // bare canvas between shapes
+    var r=el.getBoundingClientRect(), s=svg.getBoundingClientRect();
+    return r.width>=s.width*0.95 && r.height>=s.height*0.95; // backdrop layer
+  }
   // True when the user has a live text selection in the page — the signal that
   // a drag is quoting text, so a trailing click must NOT turn into an element
   // pick, and the element hover preview should stand aside.
@@ -433,6 +477,24 @@
     state={type:'selection',anchor:cssPath(el),quote:text};
     renderState();
   }
+  // The words inside an svg <text> (or its tspans) — the drawing's version of
+  // a quoted selection. Empty for shapes.
+  function svgTextOf(el){
+    var t = el && el.closest ? el.closest('text') : null;
+    if(!t) return '';
+    return String(t.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  }
+  // Element variant of the selection pill (svg drawings): pointing at a shape
+  // is the drawing's "selection", so the same Comment / ＋ Add pill appears —
+  // identical components and flow, no new controls. Text carries its words as
+  // the quote, so labels read the text instead of "shape in drawing".
+  function showElementAfford(el){
+    if(open) return; // panel handles its own picks
+    if(window.harborModes && window.harborModes.get()==='tour') return;
+    var t = el.closest && el.closest('text');
+    pendingComment={anchor:cssPath(t || el), quote:t ? svgTextOf(t) : ''};
+    placeAffordAtRect(el.getBoundingClientRect());
+  }
   // ── "Comment on selection" affordance ────────────────────────────────
   // A reader's selection stays inert (no surprise drawer), but one small pill
   // appears at the selection's end offering to anchor a comment — giving the
@@ -441,6 +503,17 @@
   // over the selection by translating the iframe's rect into shell coords, and
   // reads the shell theme so it adapts to dark mode.
   let afford=null, pendingComment=null;
+  // Place the pill at a rect (selection end or element edge), shell coords.
+  function placeAffordAtRect(r){
+    const pill=ensureAfford(); if(!pill) return null;
+    const fr=frame.getBoundingClientRect();
+    const fw=window.innerWidth, fh=window.innerHeight;
+    let top=fr.top+r.bottom+8, left=fr.left+r.right-pill.offsetWidth;
+    if(top+pill.offsetHeight>fh-8 && (fr.top+r.top)>pill.offsetHeight+10){ top=fr.top+r.top-pill.offsetHeight-8; }
+    pill.style.top=Math.max(8,top)+'px'; pill.style.left=Math.max(8,Math.min(left,fw-pill.offsetWidth-8))+'px';
+    requestAnimationFrame(function(){ pill.style.opacity='1'; if(!REDUCED) pill.style.transform='scale(1)'; });
+    return pill;
+  }
   function shellVar(n){ try{ return getComputedStyle(document.documentElement).getPropertyValue(n).trim()||''; }catch(_){ return ''; } }
   function ensureAfford(){
     if(afford&&afford.parentNode) return afford;
@@ -473,13 +546,7 @@
     const r=s.getRangeAt(0).getBoundingClientRect(); if(!r||(!r.width&&!r.height)) return;
     const an=s.anchorNode; const el=an?(an.nodeType===1?an:an.parentElement):null;
     pendingComment={anchor:cssPath(el), quote:s.toString().trim()}; // capture now; a shell click may collapse the selection
-    const pill=ensureAfford(); if(!pill) return;
-    const fr=frame.getBoundingClientRect();
-    const fw=window.innerWidth, fh=window.innerHeight;
-    let top=fr.top+r.bottom+8, left=fr.left+r.right-pill.offsetWidth;
-    if(top+pill.offsetHeight>fh-8 && (fr.top+r.top)>pill.offsetHeight+10){ top=fr.top+r.top-pill.offsetHeight-8; }
-    pill.style.top=Math.max(8,top)+'px'; pill.style.left=Math.max(8,Math.min(left,fw-pill.offsetWidth-8))+'px';
-    requestAnimationFrame(function(){ pill.style.opacity='1'; if(!REDUCED) pill.style.transform='scale(1)'; });
+    placeAffordAtRect(r);
   }
   function hideAfford(){
     if(!afford) return;
@@ -496,6 +563,8 @@
   // able to open from the snapshot instead of a now-empty live selection. It is
   // always overwritten by the next showAfford.
   function openCommentFromSelection(){
+    // Element pend (svg pill): anchor straight to the shape.
+    if(pendingComment && !pendingComment.quote){ const p=pendingComment; hideAfford(); state={type:'element',anchor:p.anchor,quote:''}; renderState(); showInline(); return; }
     if(pendingComment){ const p=pendingComment; hideAfford(); state={type:'selection',anchor:p.anchor,quote:p.quote}; renderState(); showInline(); return; }
     // Fallback: read a still-live selection if the pill's captured snapshot is gone.
     const w=frame.contentWindow, sel=w&&w.getSelection(); const text=sel?sel.toString().trim():'';
@@ -520,6 +589,7 @@
   function trackHover(ev){
     if(EXCAL||!canPickElement()||hasTextSelection()){ clearHover(); return; }
     const el=doc.elementFromPoint(ev.clientX,ev.clientY);
+    if(svgBackdropHit(el)){ clearHover(); return; } // background isn't a pickable part
     if(el===hoverEl) return;
     clearHover();
     hoverEl=el;
@@ -592,10 +662,16 @@
 
   function cssPath(el){
     if(!el||el.nodeType!==1) return '';
-    if(el.id) return '#'+CSS.escape(el.id);
+    // Inside the svg viewer's board, never short-circuit on an id: drawings are
+    // full of ids (#layer1, gradient defs), and one that duplicates another
+    // shape or the viewer chrome (#stage, #board) resolves to the wrong node.
+    // Build the structural path down from #board instead.
+    var boardEl = el.closest ? el.closest('#board svg') : null;
+    if(el.id && !boardEl) return '#'+CSS.escape(el.id);
     const parts=[]; let n=el;
     while(n&&n.nodeType===1&&n!==doc.body){
-      if(n.id){ parts.unshift('#'+CSS.escape(n.id)); break; }
+      if(boardEl){ if(n.id==='board' && n.tagName.toLowerCase()==='span'){ parts.unshift('#board'); break; } }
+      else if(n.id){ parts.unshift('#'+CSS.escape(n.id)); break; }
       let sel=n.tagName.toLowerCase();
       const parent=n.parentElement;
       if(parent){
@@ -641,23 +717,35 @@
     doc.addEventListener('mousedown',()=>{ hideAfford(); if(!inlineBox.hidden && !collecting) cancelInline(); },true);
     doc.addEventListener('scroll',()=>hideAfford(),true);
     doc.addEventListener('selectionchange',()=>{ const s=frame.contentWindow&&frame.contentWindow.getSelection(); if(!s||s.isCollapsed) hideAfford(); });
-    doc.addEventListener('mousemove',()=>{ if(EXCAL) return; trackHover(...arguments); },true);
+    doc.addEventListener('mousemove',(ev)=>{ if(EXCAL) return; trackHover(ev); },true);
     doc.addEventListener('click',(ev)=>{
       if(EXCAL) return; // canvas picks arrive over the bridge instead
       // Collecting (no panel): a click adds the element to the set;
       // clicking an already-pinned element toggles it off (removal).
       if(collecting && !open){
         if(hasTextSelection()) return;
+        if(svgBackdropHit(ev.target)) return; // canvas backdrop isn't a pinnable part
         var pinEl=ev.target&&ev.target.closest?ev.target.closest('[data-cp-pin]'):null;
         if(pinEl){ removePinAt(parseInt(pinEl.getAttribute('data-cp-pin'),10)); return; }
         var tg=ev.target; if(!tg||tg.nodeType!==1) return;
-        addPin({kind:'element',path:cssPath(tg),quote:''});
+        var gq = svgTextOf(tg);
+        addPin(gq ? {kind:'text',path:cssPath(tg.closest('text')),quote:gq} : {kind:'element',path:cssPath(tg),quote:''});
+        return;
+      }
+      // svg reader mode: pointing at a shape is the drawing's "selection" —
+      // offer the same Comment / ＋ Add pill a text selection gets. Panel-open
+      // picks and gather-mode clicks are handled above.
+      if(!open && !collecting && window.__harbor && window.__harbor.format==='svg'){
+        if(svgBackdropHit(ev.target)) return;
+        if(ev.target.closest && ev.target.closest('svg')) showElementAfford(ev.target);
         return;
       }
       if(!canPickElement()) return;
       if(hasTextSelection()) return; // a drag-selection just became a quote; don't override it
+      if(svgBackdropHit(ev.target)) return; // background click: keep the current anchor
       setOpen(false); // anchored compose is inline; drop the drawer
-      state={type:'element',anchor:cssPath(ev.target),quote:''};
+      var pq = svgTextOf(ev.target);
+      state = pq ? {type:'selection',anchor:cssPath(ev.target.closest('text')),quote:pq} : {type:'element',anchor:cssPath(ev.target),quote:''};
       renderState();
       showInline();
     },true);
@@ -744,7 +832,7 @@ function itemActions(c){
     var a=(c.anchors&&c.anchors[0])||{};
     state={type:aKindFor(c)==='text'?'selection':(aKindFor(c)==='element'?'element':'general'), anchor:a.path||'', quote:a.quote||''};
     inlineBody.value=c.body; inlineTitle.textContent='Edit comment'; inlineWhere.textContent=anchorLabel(c);
-    renderState(); showInline();
+    renderState(); showInline(true);
   }
   function patchStatus(id,status){
     fetch(LIST_URL+'/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:status})})
@@ -768,7 +856,9 @@ function itemActions(c){
   function flashEl(el){
     try{
       var d=frame.contentDocument; if(!d||!d.head) return;
-      if(!jumpStyle){ jumpStyle=d.createElement('style'); jumpStyle.textContent='.cp-jump{outline:2px solid #5e81ac!important;outline-offset:1px!important;box-shadow:0 0 0 2px rgba(94,129,172,.28),inset 0 0 0 300px rgba(94,129,172,.18)!important;border-radius:2px;transition:box-shadow .12s ease,outline-color .12s ease}.cp-jump-leave{box-shadow:none!important;outline-width:0!important}'; d.head.appendChild(jumpStyle); }
+      if(!jumpStyle){ jumpStyle=d.createElement('style'); jumpStyle.textContent='.cp-jump{outline:2px solid #5e81ac!important;outline-offset:1px!important;box-shadow:0 0 0 2px rgba(94,129,172,.28),inset 0 0 0 300px rgba(94,129,172,.18)!important;border-radius:2px;transition:box-shadow .12s ease,outline-color .12s ease}.cp-jump-leave{box-shadow:none!important;outline-width:0!important}'+
+        // SVG shapes: glow fallback outside the svg viewer (overlay boxes there).
+        'svg .cp-jump:not(#board *){outline:none!important;box-shadow:none!important;filter:drop-shadow(0 0 3px #5e81ac)!important}'; d.head.appendChild(jumpStyle); }
       el.classList.add('cp-jump');
       setTimeout(function(){
         if(REDUCED){ el.classList.remove('cp-jump'); return; }
