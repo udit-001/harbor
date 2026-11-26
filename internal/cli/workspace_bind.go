@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -16,7 +17,8 @@ var workspaceBindCmd = &cobra.Command{
 commands run anywhere inside that folder resolve to the workspace without
 --workspace — per-project truth outranks the global current-workspace setting.
 
-Re-binding a folder replaces its mapping.
+Re-binding a folder replaces its mapping. Remove it with 'harbor workspace
+unbind', and see every mapping with 'harbor workspace bindings'.
 
 Examples:
   cd ~/Dev/payroll && harbor workspace bind payroll-app
@@ -25,22 +27,37 @@ Examples:
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
 		dir, _ := cmd.Flags().GetString("dir")
-		var bound string
-		var err error
-		if dir != "" {
-			if err := s.BindWorkspaceDir(dir, args[0]); err != nil {
-				return err
-			}
-			bound = dir
-		} else {
-			bound, err = s.BindCwd(args[0])
+		if dir == "" {
+			cwd, err := os.Getwd()
 			if err != nil {
-				return err
+				return formatError("cannot read the current directory", err)
 			}
+			dir = cwd
+		}
+		// Re-binding replaces the mapping. Say so, and name what it was: a
+		// silent replacement is how a page lands in the last workspace someone
+		// created rather than the one this project belongs to.
+		previous := ""
+		if prev, ok, err := s.BindingOnDir(dir); err != nil {
+			return formatError("failed to read folder bindings", err)
+		} else if ok {
+			previous = prev.Workspace
+		}
+
+		if err := s.BindWorkspaceDir(dir, args[0]); err != nil {
+			return err
+		}
+		bound, _, err := s.BindingOnDir(dir)
+		if err != nil {
+			return formatError("failed to read folder bindings", err)
 		}
 		fmt.Println()
-		fmt.Printf("  ✓ Bound %s → %s\n", bound, args[0])
+		fmt.Printf("  ✓ Bound %s → %s\n", bound.Folder, bound.Workspace)
+		if previous != "" && previous != args[0] {
+			fmt.Printf("    Replaced the previous binding (was → %s).\n", previous)
+		}
 		fmt.Printf("    Commands run inside it now default to this workspace.\n")
+		fmt.Printf("    All bindings: harbor workspace bindings\n")
 		fmt.Println()
 		return nil
 	},

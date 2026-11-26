@@ -30,6 +30,11 @@ folder binding (`workspace bind`; `workspace create` binds the folder you run
 it from automatically), then the current workspace, then the only workspace
 if just one exists.
 
+A binding covers its folder and everything below it, and the deepest one wins.
+`workspace unbind` removes the binding on a folder, exactly that folder and
+never a parent's. Moving a project leaves the old path's binding behind, so
+rebind at the new path and unbind the old one.
+
 ```bash
 harbor workspace list                          # List workspaces (current marked with *)
 harbor workspace stats                         # Workspaces and their page counts
@@ -38,8 +43,11 @@ harbor workspace create "<name>" --dir <path>  # Place the workspace elsewhere
 harbor workspace create "<name>" --topic "<title>" --description "..."  # Display title + description
 harbor workspace bind <name>                   # Bind this folder → workspace (commands stop needing -w)
 harbor workspace bind <name> --dir <path>      # Bind a different folder
+harbor workspace unbind                        # Remove this folder's binding
+harbor workspace unbind --dir <path>           # Remove another folder's binding
+harbor workspace bindings                      # List folder → workspace bindings (* = applies to cwd)
 harbor workspace use "<name>"                  # Set as current workspace
-harbor workspace current                       # Show current workspace
+harbor workspace current                       # Show current workspace (+ governing binding)
 harbor workspace rename "<new name>" -w <name> # Rename (directory slug unchanged unless -w given)
 harbor workspace delete "<name>"               # Delete workspace + its directory (prompts)
 harbor workspace delete "<name>" --force       # Skip the confirmation prompt

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -31,49 +32,108 @@ func (s *Store) BindWorkspaceDir(folder, workspaceName string) error {
 	return err
 }
 
-// UnbindWorkspaceDir removes the binding for folder.
-func (s *Store) UnbindWorkspaceDir(folder string) error {
+// UnbindWorkspaceDir removes the binding written on folder itself. removed
+// reports whether a row was there, so a repeated unbind can say so instead of
+// pretending it deleted something.
+func (s *Store) UnbindWorkspaceDir(folder string) (removed bool, err error) {
 	folder = normalizeFolder(folder)
-	_, err := s.db.Exec(`DELETE FROM workspace_bindings WHERE folder_path = ?`, folder)
-	return err
+	res, err := s.db.Exec(`DELETE FROM workspace_bindings WHERE folder_path = ?`, folder)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// Binding is one folder-to-workspace mapping.
+//
+// Folder is normalized (absolute, cleaned), so it is safe to print, compare,
+// and hand back to the --dir flag.
+type Binding struct {
+	Folder    string
+	Workspace string
+}
+
+// Bindings returns every folder binding, ordered by folder path.
+func (s *Store) Bindings() ([]Binding, error) {
+	rows, err := s.db.Query(`SELECT b.folder_path, w.name FROM workspace_bindings b
+		JOIN workspaces w ON w.id = b.workspace_id
+		ORDER BY b.folder_path`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []Binding
+	for rows.Next() {
+		var b Binding
+		if err := rows.Scan(&b.Folder, &b.Workspace); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// BindingForDir returns the binding that governs dir: the deepest binding on
+// dir itself or on one of its ancestors. ok is false when nothing governs dir.
+func (s *Store) BindingForDir(dir string) (Binding, bool, error) {
+	dir = normalizeFolder(dir)
+	if dir == "" {
+		return Binding{}, false, nil
+	}
+	all, err := s.Bindings()
+	if err != nil {
+		return Binding{}, false, err
+	}
+	var best Binding
+	found := false
+	for _, b := range all {
+		if !b.governs(dir) {
+			continue
+		}
+		if !found || len(b.Folder) > len(best.Folder) {
+			best, found = b, true
+		}
+	}
+	return best, found, nil
+}
+
+// BindingOnDir returns the binding written on dir itself, ignoring any binding
+// on a parent folder. Unbind needs this: removing a folder's binding must never
+// reach up and delete a parent's.
+func (s *Store) BindingOnDir(dir string) (Binding, bool, error) {
+	dir = normalizeFolder(dir)
+	if dir == "" {
+		return Binding{}, false, nil
+	}
+	var b Binding
+	err := s.db.QueryRow(`SELECT b.folder_path, w.name FROM workspace_bindings b
+		JOIN workspaces w ON w.id = b.workspace_id
+		WHERE b.folder_path = ?`, dir).Scan(&b.Folder, &b.Workspace)
+	if err == sql.ErrNoRows {
+		return Binding{}, false, nil
+	}
+	if err != nil {
+		return Binding{}, false, err
+	}
+	return b, true, nil
 }
 
 // WorkspaceForDir returns the name of the workspace bound to dir or any of
 // its ancestors — the deepest (longest path) match wins. Empty string when
 // nothing binds.
 func (s *Store) WorkspaceForDir(dir string) (string, error) {
-	dir = normalizeFolder(dir)
-	if dir == "" {
-		return "", nil
-	}
-	type binding struct {
-		path string
-		name string
-	}
-	rows, err := s.db.Query(`SELECT b.folder_path, w.name FROM workspace_bindings b
-		JOIN workspaces w ON w.id = b.workspace_id`)
-	if err != nil {
+	b, ok, err := s.BindingForDir(dir)
+	if err != nil || !ok {
 		return "", err
 	}
-	defer rows.Close()
+	return b.Workspace, nil
+}
 
-	var best *binding
-	for rows.Next() {
-		var b binding
-		if err := rows.Scan(&b.path, &b.name); err != nil {
-			return "", err
-		}
-		if dir == b.path || strings.HasPrefix(dir, b.path+string(filepath.Separator)) {
-			if best == nil || len(b.path) > len(best.path) {
-				b := b // copy for the pointer
-				best = &b
-			}
-		}
-	}
-	if best == nil {
-		return "", rows.Err()
-	}
-	return best.name, rows.Err()
+// governs reports whether the binding covers dir itself or anything below it.
+func (b Binding) governs(dir string) bool {
+	return dir == b.Folder || strings.HasPrefix(dir, b.Folder+string(filepath.Separator))
 }
 
 // BindCwd binds the caller's current working directory to the named

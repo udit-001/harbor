@@ -64,7 +64,7 @@ internal/
 │   ├── root.go           # mustStore() context injection; --json persistent flag
 │   ├── helpers.go        # formatTable / resolveWorkspace / readBodyFile helpers
 │   ├── page.go           # page CRUD (managed store import, status, tags)
-│   ├── workspace_*.go    # workspace create/list/stats/use/rename/delete
+│   ├── workspace_*.go    # one file per workspace subcommand
 │   ├── tag.go            # tag CRUD (name + semantic description)
 │   ├── search.go         # FTS search + --rebuild-index
 │   ├── comments.go       # comment lifecycle + watch
@@ -82,6 +82,7 @@ internal/
 │   ├── db.go            # Store + connection lifecycle
 │   ├── models.go        # Domain structs (Workspace, Page, Tag, Comment, Change)
 │   ├── pages.go / workspaces.go / tags.go / comments.go / settings.go
+│   ├── bindings.go      # folder → workspace bindings (bind, unbind, longest-prefix match)
 │   ├── workspace_store.go # Scoped store bound to one workspace (assets)
 │   ├── assets.go        # assets/ management + path guard
 │   ├── layout.go        # on-disk workspace layout + SafeJoin guard

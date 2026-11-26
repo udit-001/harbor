@@ -62,10 +62,37 @@ func TestUnbindAndUnknownWorkspace(t *testing.T) {
 	if err := store.BindWorkspaceDir(dir, "alpha"); err != nil {
 		t.Fatal(err)
 	}
-	if err := store.UnbindWorkspaceDir(dir); err != nil {
-		t.Fatal(err)
+	if removed, err := store.UnbindWorkspaceDir(dir); err != nil || !removed {
+		t.Fatalf("unbind: removed=%v err=%v", removed, err)
 	}
 	if got, _ := store.WorkspaceForDir(dir); got != "" {
 		t.Errorf("unbind failed: still resolves to %q", got)
+	}
+	if removed, err := store.UnbindWorkspaceDir(dir); err != nil || removed {
+		t.Fatalf("second unbind should report nothing removed: removed=%v err=%v", removed, err)
+	}
+}
+
+// Unbind is exact: the binding on a subfolder is what gets removed, never the
+// parent's, and BindingOnDir is the read that tells the two apart.
+func TestBindingOnDirIsExact(t *testing.T) {
+	store := newTestStore(t)
+	seedWorkspace(t, store, "alpha")
+	root := t.TempDir()
+	sub := filepath.Join(root, "sub")
+	if err := store.BindWorkspaceDir(root, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+
+	on, ok, err := store.BindingOnDir(sub)
+	if err != nil || ok {
+		t.Fatalf("BindingOnDir(%s) = %+v, %v; want no exact binding", sub, on, ok)
+	}
+	governing, ok, err := store.BindingForDir(sub)
+	if err != nil || !ok {
+		t.Fatalf("BindingForDir(%s) not covered by parent: %v", sub, err)
+	}
+	if governing.Folder != root || governing.Workspace != "alpha" {
+		t.Fatalf("governing binding = %+v, want %s -> alpha", governing, root)
 	}
 }

@@ -24,10 +24,18 @@ func resolveWorkspace(s *db.Store, name string) (*db.WorkspaceStore, error) {
 	// Directory binding: a folder bound to a workspace (once, via `workspace
 	// bind` or by creating the workspace inside it) resolves for everything
 	// below it. Per-project truth outranks the global current-workspace setting.
-	if bound, berr := s.WorkspaceForDir(cwdOrFallback()); berr == nil && bound != "" {
-		if ws, err := s.Workspace(bound); err == nil {
-			return ws, nil
+	// A binding that cannot be read, or that names a workspace that is gone,
+	// fails the command: falling through would file the artifact somewhere else.
+	bound, berr := s.WorkspaceForDir(cwdOrFallback())
+	if berr != nil {
+		return nil, formatError("failed to read folder bindings", berr)
+	}
+	if bound != "" {
+		ws, err := s.Workspace(bound)
+		if err != nil {
+			return nil, fmt.Errorf("this folder is bound to workspace %q, which no longer exists\n  Re-bind it: harbor workspace bind <name>\n  Or remove it: harbor workspace unbind", bound)
 		}
+		return ws, nil
 	}
 
 	current, err := s.CurrentWorkspace()
@@ -49,11 +57,11 @@ func resolveWorkspace(s *db.Store, name string) (*db.WorkspaceStore, error) {
 
 	switch len(workspaces) {
 	case 0:
-		return nil, fmt.Errorf("no workspaces found\n  Use 'harbor init' to create one")
+		return nil, fmt.Errorf("no workspaces found\n  Create one from your project folder: harbor workspace create \"<name>\" --description \"<what this work is>\"")
 	case 1:
 		return s.Workspace(workspaces[0].Name)
 	default:
-		return nil, fmt.Errorf("no current workspace set. You have %d workspaces:\n  Use 'harbor workspace use <name>' to set one, or pass -w to override", len(workspaces))
+		return nil, fmt.Errorf("no current workspace set. You have %d workspaces:\n  Set one:       harbor workspace use <name>\n  Pin this folder: harbor workspace bind <name>\n  Or pass -w <name> for this command only", len(workspaces))
 	}
 }
 

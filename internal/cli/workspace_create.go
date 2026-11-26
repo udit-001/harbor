@@ -57,8 +57,12 @@ Examples:
 		// run from: creating a workspace from a project directory is the
 		// one-time setup that makes later commands need no --workspace.
 		_ = s.SetCurrentWorkspace(slug)
-		if _, berr := s.BindCwd(slug); berr != nil {
-			fmt.Printf("  ⚠ Could not bind %s to this folder (%v) — use 'harbor workspace bind %s'.\n", slug, berr, slug)
+		boundFolder := ""
+		if folder, berr := s.BindCwd(slug); berr != nil {
+			fmt.Printf("  ⚠ Could not bind this folder to %s (%v)\n", slug, berr)
+			fmt.Printf("    Bind it later with: harbor workspace bind %s\n", slug)
+		} else {
+			boundFolder = folder
 		}
 
 		notifyServer("home", "changed", 0)
@@ -66,11 +70,20 @@ Examples:
 		fmt.Println()
 		fmt.Printf("  ✓ Created workspace: %s\n", created.DisplayName())
 		fmt.Printf("    Path: %s\n", wsPath)
+		if boundFolder != "" {
+			fmt.Printf("    Bound: %s → %s\n", boundFolder, slug)
+		}
 		fmt.Println()
 		fmt.Println("  Next steps:")
-		fmt.Println("    cd " + wsPath)
-		fmt.Println("    harbor page add <your.html> --workspace " + slug + " --description \"what it shows\"")
+		if boundFolder != "" {
+			fmt.Println("    harbor page add <your.html> --description \"what it shows\"")
+		} else {
+			fmt.Println("    harbor page add <your.html> --workspace " + slug + " --description \"what it shows\"")
+		}
 		fmt.Println("    harbor tag create <name> --description \"why it exists\"")
+		if boundFolder != "" {
+			fmt.Println("    harbor workspace unbind              # undo the binding for this folder")
+		}
 		fmt.Println()
 
 		return nil
