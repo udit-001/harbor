@@ -457,12 +457,18 @@ a{text-decoration:none;color:inherit}
 .secwrap.collapsed .secitems{grid-template-rows:0fr}
 .secitems>div{min-height:0;overflow:hidden}
 @media (prefers-reduced-motion:reduce){.secitems,.sec .chev{transition:none!important}}
-/* Custom scrollbars: slim, themed, invisible track */
-.nav,.body{scrollbar-width:thin;scrollbar-color:var(--border) transparent}
-.nav::-webkit-scrollbar,.body::-webkit-scrollbar{width:8px}
-.nav::-webkit-scrollbar-track,.body::-webkit-scrollbar-track{background:transparent}
-.nav::-webkit-scrollbar-thumb,.body::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
-.nav::-webkit-scrollbar-thumb:hover,.body::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+/* Custom scrollbars: slim, themed, transparent track. One skin for every
+   scrolling region, so the sidebar and the list body cannot drift apart.
+   The standard properties are what Chromium and Firefox honour. The webkit
+   block is the fallback for browsers that lack scrollbar-color, and is
+   skipped everywhere else, where those pseudo-elements are ignored anyway. */
+:is(.nav,.body){scrollbar-width:thin;scrollbar-color:var(--border) transparent}
+@supports not (scrollbar-color:auto){
+:is(.nav,.body)::-webkit-scrollbar{width:8px}
+:is(.nav,.body)::-webkit-scrollbar-track{background:transparent}
+:is(.nav,.body)::-webkit-scrollbar-thumb{background:var(--border);border-radius:4px}
+:is(.nav,.body)::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+}
 .link{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:var(--rs);color:var(--text);font-size:14px;transition:background .1s,color .1s,transform 120ms var(--ease)}
 .link:hover{background:var(--surface2)}
 .link.active{background:var(--acc-soft);color:var(--acc);font-weight:600}
