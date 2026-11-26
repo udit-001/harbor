@@ -19,7 +19,9 @@ func TestPageviewCoreJS(t *testing.T) {
 	if _, err := os.Stat("pageview-core.test.js"); err != nil {
 		t.Skip("test file not present in working dir")
 	}
-	out, err := exec.Command(node, "--test", "pageview-core.test.js").CombinedOutput()
+	// Pin the TAP reporter: the pass/fail check below reads TAP's "# fail N"
+	// line, and node's default reporter changed to "spec" in newer versions.
+	out, err := exec.Command(node, "--test", "--test-reporter=tap", "pageview-core.test.js").CombinedOutput()
 	if err != nil {
 		t.Fatalf("node --test failed:\n%s", out)
 	}
