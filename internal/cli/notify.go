@@ -71,15 +71,13 @@ func notifyServerFull(topic, typ, pageType string, seq int, slug string) {
 
 // runningServerPort reads the pidfile and returns the port of a running
 // dashboard server, or (0, false) if none is running / pidfile missing
-// / server not actually listening. Reuses the pidfile machinery from
-// start.go — the pidfile is the only contract between the CLI and the
-// running server process.
+// / server not actually listening.
 func runningServerPort() (int, bool) {
 	info, err := readPidFile()
 	if err != nil {
 		return 0, false
 	}
-	if !isServerRunning(info.Port) {
+	if !isServerRunning(*info) {
 		return 0, false
 	}
 	return info.Port, true

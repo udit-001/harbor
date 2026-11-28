@@ -62,7 +62,7 @@ restarted afterwards.`,
 		}
 
 		var serverInfo *pidInfo
-		if info, err := readPidFile(); err == nil && isServerRunning(info.Port) {
+		if info, err := readPidFile(); err == nil && isServerRunning(*info) {
 			serverInfo = info
 			fmt.Printf("  Stopping server (PID %d)...\n", info.PID)
 			proc, err := os.FindProcess(info.PID)

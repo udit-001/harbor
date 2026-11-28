@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -71,7 +72,7 @@ Examples:
 		port := resolvePort(cmd)
 
 		// Check if server is already running
-		if info, err := readPidFile(); err == nil && isServerRunning(info.Port) {
+		if info, err := readPidFile(); err == nil && isServerRunning(*info) {
 			url := dashboardURL(s, info.Port)
 			if jsonEnabled(cmd) {
 				printJSON(map[string]any{"url": url, "running": true, "port": info.Port})
@@ -91,12 +92,8 @@ Examples:
 				return fmt.Errorf("failed to start background server: %w", err)
 			}
 
-			// Wait for the daemon to actually serve before reporting success.
-			// The daemon binds in ~15ms on a warm machine, so a fixed sleep was
-			// both slow (~500ms of pure latency per start) and racy (returned
-			// before the server was up on slow machines, printing a URL that
-			// 404s). Polling returns exactly when the port accepts.
-			if err := waitForServer(port, daemonReadyTimeout); err != nil {
+			info := pidInfo{Port: port, PID: c.Process.Pid}
+			if err := waitForServer(info, daemonReadyTimeout); err != nil {
 				return fmt.Errorf("background server failed to come up: %w", err)
 			}
 
@@ -118,14 +115,6 @@ Examples:
 			fmt.Println()
 		}
 
-		// Write PID file before starting server
-		pidPath := config.PidPath()
-		_ = os.MkdirAll(config.ConfigDir(), 0o755)
-
-		// The server will write the actual port to the PID file
-		// after it binds. For now, write a placeholder.
-		_ = os.WriteFile(pidPath, []byte(fmt.Sprintf(`{"port":%d,"pid":%d}`, port, os.Getpid())), 0o644)
-
 		return server.Start(server.Config{
 			Port:    port,
 			DB:      s,
@@ -133,6 +122,9 @@ Examples:
 			NoOpen:  startFlags.noOpen,
 			Silent:  startFlags.daemon,
 			DevCSS:  startFlags.devCSS,
+			OnListen: func() error {
+				return writePidFile(pidInfo{Port: port, PID: os.Getpid()})
+			},
 		})
 	},
 }
@@ -181,40 +173,64 @@ func readPidFile() (*pidInfo, error) {
 	return &info, nil
 }
 
-// daemonReadyTimeout bounds how long `harbor start` waits for the
-// background daemon to accept connections before reporting failure.
+func writePidFile(info pidInfo) error {
+	if err := os.MkdirAll(config.ConfigDir(), 0o755); err != nil {
+		return err
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(config.PidPath(), data, 0o644)
+}
+
 const daemonReadyTimeout = 5 * time.Second
 
-// waitForServer polls 127.0.0.1:port until an HTTP request succeeds or the
-// timeout elapses. Used after spawning the background daemon so the printed
-// URL is guaranteed to be serving: the daemon binds within ~15ms on a warm
-// machine, and a fixed sleep either wasted ~500ms per start or returned too
-// early on slow machines.
-func waitForServer(port int, timeout time.Duration) error {
-	deadline := time.Now().Add(timeout)
-	client := &http.Client{Timeout: 250 * time.Millisecond}
-	url := fmt.Sprintf("http://127.0.0.1:%d/", port)
+var readinessClient = &http.Client{
+	Timeout: 250 * time.Millisecond,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func waitForServer(info pidInfo, timeout time.Duration) error {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
 	for {
-		resp, err := client.Get(url)
+		ready, err := probeServer(ctx, info)
 		if err == nil {
-			resp.Body.Close()
-			return nil
+			if ready {
+				return nil
+			}
+			return fmt.Errorf("port %d is in use by another server; choose a different port with --port", info.Port)
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("no response on %s after %s (last error: %w)", url, timeout, err)
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("Harbor did not respond on port %d within %s: %w", info.Port, timeout, err)
+		case <-ticker.C:
 		}
-		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-// isServerRunning checks if a server is actually listening on the given port.
-func isServerRunning(port int) bool {
-	resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", port))
+func isServerRunning(info pidInfo) bool {
+	ready, err := probeServer(context.Background(), info)
+	return err == nil && ready
+}
+
+func probeServer(ctx context.Context, info pidInfo) (bool, error) {
+	url := fmt.Sprintf("http://127.0.0.1:%d%s", info.Port, server.ReadyPath)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return false
+		return false, err
 	}
-	resp.Body.Close()
-	return true
+	resp, err := readinessClient.Do(req)
+	if err != nil {
+		return false, err
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusNoContent && resp.Header.Get(server.ReadyPIDHeader) == strconv.Itoa(info.PID), nil
 }
 
 // dashboardURL returns the URL for the dashboard, preferring the current workspace.

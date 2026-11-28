@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/config"
 )
 
 // TestResolveDataDirEnvOverride guards the HARB-14 fix: the daemon child must
@@ -25,14 +27,17 @@ func TestResolveDataDirClearsAfterEnvUnset(t *testing.T) {
 	}
 }
 
-// TestStopDoesNotOpenDatabase guards the fix that moved `stop` into the
-// PersistentPreRunE skip list: stop only needs the pid file, so opening the
-// DB is wasted work and can block up to busy_timeout (5s) when the running
-// server holds the database. With an unopenable DB, stop must still succeed.
 func TestStopDoesNotOpenDatabase(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, "cfg"))
-	// Make the data dir a regular file so db.Open fails if it is invoked.
+	t.Setenv("HOME", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	t.Setenv("APPDATA", dir)
+	pidPath := config.PidPath()
+	if rel, err := filepath.Rel(dir, pidPath); err != nil || !filepath.IsLocal(rel) {
+		t.Fatalf("refusing to run stop with a PID file outside the test directory: %s", pidPath)
+	}
+
+	// A regular file makes any attempt to open the database fail.
 	bogus := filepath.Join(dir, "data")
 	if err := os.WriteFile(bogus, []byte("not a directory"), 0o644); err != nil {
 		t.Fatal(err)

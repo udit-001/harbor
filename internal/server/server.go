@@ -17,12 +17,13 @@ import (
 
 // Config holds the server's startup configuration.
 type Config struct {
-	Port    int
-	DB      *db.Store
-	DataDir string // root of the managed store: <dataDir>/store/<workspace>/<slug>.html
-	NoOpen  bool
-	Silent  bool
-	DevCSS  bool // serve CSS from disk (no embed, no-cache) for `harbor dev`
+	Port     int
+	DB       *db.Store
+	DataDir  string // root of the managed store: <dataDir>/store/<workspace>/<slug>.html
+	NoOpen   bool
+	Silent   bool
+	DevCSS   bool // serve CSS from disk (no embed, no-cache) for `harbor dev`
+	OnListen func() error
 }
 
 // Start boots the dashboard server: builds the mux via NewMux, binds the
@@ -43,6 +44,14 @@ func Start(cfg Config) error {
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {
 		return fmt.Errorf("port %d is already in use. Free it, or set a different port: `harbor config set port <N>`", cfg.Port)
+	}
+
+	defer listener.Close()
+
+	if cfg.OnListen != nil {
+		if err := cfg.OnListen(); err != nil {
+			return err
+		}
 	}
 
 	srv := newServer(mux)

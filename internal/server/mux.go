@@ -18,6 +18,9 @@ import (
 	"github.com/udit-001/harbor/internal/web"
 )
 
+const ReadyPath = "/api/ready"
+const ReadyPIDHeader = "X-Harbor-Pid"
+
 // NewMux builds the HTTP mux for the Harbor server: CSS serving, JSON API,
 // page handlers. This is the testable internal seam — tests construct the mux
 // and drive routes through httptest.NewRecorder without booting a real server.
@@ -26,6 +29,12 @@ import (
 func NewMux(store *db.Store, dataDir string, devCSS bool) *http.ServeMux {
 	mux := http.NewServeMux()
 	broker := NewBroker()
+
+	mux.HandleFunc("GET "+ReadyPath, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set(ReadyPIDHeader, strconv.Itoa(os.Getpid()))
+		w.WriteHeader(http.StatusNoContent)
+	})
 
 	// Serve Tailwind CSS. In dev mode (DevCSS) read web/app.css from disk
 	// on each request so styling changes are live without a Go rebuild;
