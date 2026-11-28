@@ -1,34 +1,67 @@
 # Harbor project setup
 
-For an installed Harbor binary, see the [CLI reference](cli-reference.md). Run the commands below from the repository root. Use the Go version declared in [`go.mod`](../go.mod).
+For an installed Harbor binary, see the [CLI reference](cli-reference.md). Use [Go](https://go.dev/dl/) at the version declared in [`go.mod`](../go.mod).
 
-## Build or run from source
+## Clone, build, and run
 
 ```bash
+git clone https://github.com/udit-001/harbor.git
+cd harbor
 go build -o bin/harbor ./cmd/harbor
 ./bin/harbor start --foreground --no-open
 ```
 
-This uses the committed stylesheet and generated Go templates. Verify the printed URL opens the Library. Use `Ctrl+C` to stop the foreground server.
+The Go-only build uses the committed stylesheet and generated Go templates. Verify the printed URL opens the Library. Use `Ctrl+C` to stop the foreground server. Run the remaining commands from the repository root.
 
 **Isolate a test run:** Use a scratch data directory (`HARBOR_DATA_DIR`), a separate config directory (`XDG_CONFIG_HOME` on Linux), and an unused `--port`. The config directory holds the PID file; a separate data directory alone can still make `start` reuse your daily daemon.
 
 If you're updating an already installed daemon, build first, stop it with `harbor stop`, replace the binary on `PATH`, then start it again. Check `harbor version` and the URL printed by `harbor start`; compiling `bin/harbor` alone doesn't replace the installed binary or the running process.
 
-## Regenerate changed inputs
+## Regenerate CSS or templates
 
-| Changed input | Action |
+**CSS:** Harbor uses the standalone Tailwind CLI, without npm. Download it once per checkout, then rebuild from `web/input.css` and the Go sources scanned for utilities.
+
+```bash
+make tailwind-download             # Or: harbor tailwind download
+make css                           # Writes web/app.css and copies it to internal/web/app.css
+```
+
+Commit `internal/web/app.css`; the binary embeds it and the server serves it at `/css/app.css`. For live development, `harbor dev --no-open` watches Go and CSS. `make dev` instead builds CSS and runs Harbor in the foreground without a watcher.
+
+**Templates:** After editing `internal/render/*.templ`, install the generator version matching the templ dependency and regenerate the affected `*_templ.go` files. Commit the source and generated files together.
+
+```bash
+go install github.com/a-h/templ/cmd/templ@v0.3.1020
+templ generate
+```
+
+**Build targets:** Use the command that matches what changed. The [`Makefile`](../Makefile) defines the `make` targets.
+
+```bash
+make build                         # CSS and Go; uses existing generated templates
+make install                       # make build, then copy to ~/go/bin/harbor
+harbor build                       # CSS, templ if installed, then Go to bin/harbor
+harbor build --no-css              # Go only; skip both generation steps
+```
+
+## Find the code to change
+
+| Change | Start here |
 | --- | --- |
-| Tailwind styles or utility classes | Run `make tailwind-download` once, then `make css`. Commit the regenerated `internal/web/app.css`. |
-| `internal/render/*.templ` | Install the templ CLI version in [`go.mod`](../go.mod), then run `templ generate`. Commit the affected `*_templ.go` files. |
-| Go only | Run `go build -o bin/harbor ./cmd/harbor`. |
+| Commands, configuration, or daemon lifecycle | `cmd/harbor/` is the entry point. `internal/cli/` owns Cobra commands, `internal/config/` owns config and PID-file paths, and `internal/server/server.go` owns the loopback listener. |
+| Import, indexing, or stored artifacts | `internal/extract/` owns format detection and text extraction. `internal/artifacts/` owns managed-file paths and staging. `internal/db/` owns SQLite metadata, workspace bindings, and full-text search. |
+| HTTP routes and live updates | `internal/server/mux.go` registers routes; test handlers through `server.NewMux`. `internal/server/events.go` brokers live updates and navigation. |
+| Dashboard, previews, or PWA | `internal/render/library.go` and `pageview.go` build the main screens; `frame.templ` and `views.templ` cover the templ screens. `internal/web/` embeds CSS, icons, the manifest, and the service worker. |
+| Agent skill or schema | `internal/skills/harbor/SKILL.md` is the bundled workflow. `internal/migrate/` contains goose SQL migrations; add a new migration for schema changes and leave applied migrations intact. |
 
-`harbor build` regenerates CSS, runs templ if available, then builds `bin/harbor`. `harbor build --no-css` skips both generation steps. See the [`Makefile`](../Makefile) for build targets and [the repository guide](../AGENTS.md) for rendering conventions and migration rules.
+**Artifact boundary:** CLI commands manage the stored file. The dashboard serves or renders it and writes comments to SQLite without editing the artifact. A download is the stored file, not the rendered view or a bundle. See [AGENTS.md](../AGENTS.md) for format families and rendering conventions.
 
 ## Verify the affected behavior
 
 ```bash
-make test
+make test                          # go test ./...; integration tests use real SQLite
+make vet                           # go vet ./...
+make check                         # vet and tests
 ```
 
 **Page-view JavaScript:** Run `node --test --test-reporter=tap internal/render/pageview-core.test.js` when changing the comment decision core.
@@ -37,4 +70,16 @@ make test
 
 ## Release
 
-Validate the release config with `goreleaser check`. To test packaging without publishing, run `goreleaser release --snapshot --clean`. For an approved release, push the new `v*` tag; [the release workflow](../.github/workflows/release.yml) runs GoReleaser. Targets, packages, and checksum signing are defined in [`.goreleaser.yaml`](../.goreleaser.yaml).
+```bash
+goreleaser check
+goreleaser release --snapshot --clean   # Build packages locally without publishing
+```
+
+For an approved release, set `tag` to the agreed version (for example, `v0.3.0`), then create and push only that tag:
+
+```bash
+git tag "$tag"
+git push origin "$tag"
+```
+
+The [release workflow](../.github/workflows/release.yml) runs GoReleaser. [`.goreleaser.yaml`](../.goreleaser.yaml) defines Linux, macOS, and Windows builds for amd64 and arm64, archives, Linux packages, and keyless Cosign signing of the checksum file.
