@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"mime"
 	"net/http"
@@ -145,6 +147,46 @@ func TestPWAStaticRoutes(t *testing.T) {
 				t.Errorf("content-type = %q, want prefix %q", ct, c.wantContent)
 			}
 		})
+	}
+}
+
+func TestPWAAppPages(t *testing.T) {
+	env := newTestEnv(t)
+	page, err := env.store.CreatePage(env.workspaceID(t), "PWA test", "", "", "", "", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/", "/about", "/page/" + page.Slug} {
+		res := env.get(t, path)
+		if res.Code != http.StatusOK {
+			t.Fatalf("%s: status %d", path, res.Code)
+		}
+		for _, want := range []string{`rel="manifest" href="/manifest.webmanifest"`, `serviceWorker.register('/sw.js')`} {
+			if !strings.Contains(res.Body.String(), want) {
+				t.Errorf("%s missing %s", path, want)
+			}
+		}
+	}
+}
+
+func TestPWAShellCacheVersions(t *testing.T) {
+	env := newTestEnv(t)
+	css := env.get(t, "/css/app.css")
+	digest := sha256.Sum256(css.Body.Bytes())
+	cssURL := "/css/app.css?v=" + hex.EncodeToString(digest[:8])
+	if !strings.Contains(env.get(t, "/about").Body.String(), cssURL) {
+		t.Errorf("about page must request the current stylesheet at %s", cssURL)
+	}
+	if got := env.get(t, cssURL).Header().Get("Cache-Control"); !strings.Contains(got, "immutable") {
+		t.Errorf("versioned stylesheet cache policy = %q", got)
+	}
+	if got := env.get(t, "/css/app.css?v=old").Header().Get("Cache-Control"); got != "no-cache" {
+		t.Errorf("mismatched stylesheet version cache policy = %q", got)
+	}
+	stopped := env.get(t, "/stopped.html")
+	digest = sha256.Sum256(stopped.Body.Bytes())
+	if !strings.Contains(env.get(t, "/sw.js").Body.String(), "harbor-shell-"+hex.EncodeToString(digest[:8])) {
+		t.Error("stopped-page bytes must version the service worker cache")
 	}
 }
 

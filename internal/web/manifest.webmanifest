@@ -2,7 +2,7 @@
   "id": "/",
   "name": "Harbor",
   "short_name": "Harbor",
-  "description": "Organize and find the standalone HTML pages your agent builds.",
+  "description": "Organize, find, and review the artifacts your agent builds.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

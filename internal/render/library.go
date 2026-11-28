@@ -73,7 +73,7 @@ func libraryHead(data LibraryData) string {
 	title := "harbor — Library"
 	return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>` + esc(title) + `</title>` +
+<title>` + esc(title) + `</title>` + appInstallHead +
 		`<script>(function(){try{var t=localStorage.getItem('harbor_theme');if(!t||t==='system'){t=window.matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light'}document.documentElement.dataset.theme=t}catch(e){document.documentElement.dataset.theme='light'}})();</script>` +
 		libraryCSS() + `</head><body>`
 }

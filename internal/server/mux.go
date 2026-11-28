@@ -55,7 +55,11 @@ func NewMux(store *db.Store, dataDir string, devCSS bool) *http.ServeMux {
 			w.Write(data)
 			return
 		}
-		w.Header().Set("Cache-Control", "public, max-age=3600")
+		if r.URL.Query().Get("v") == web.CSSVersion {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
 		w.Write(web.CSS)
 	})
 

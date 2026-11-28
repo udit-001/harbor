@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/udit-001/harbor/internal/web"
 )
 
 // PageViewData drives the Harbor page view — the "consume" surface. One shared
@@ -34,8 +36,9 @@ func PageView(d PageViewData) string {
 	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8">`)
 	b.WriteString(`<meta name="viewport" content="width=device-width, initial-scale=1">`)
 	b.WriteString(`<title>` + esc(d.Title) + ` — harbor</title>`)
+	b.WriteString(appInstallHead)
 	b.WriteString(ThemeBootScript)
-	b.WriteString(`<link rel="stylesheet" href="/css/app.css?v=21">`) // Tailwind utilities for new pageview markup (HARB-32 seed)
+	b.WriteString(`<link rel="stylesheet" href="` + web.CSSURL() + `">`)
 	b.WriteString(pageViewCSS())
 	b.WriteString(`</head><body data-slug="` + e(d.Slug) + `">`)
 	b.WriteString(pageViewHeader(d))

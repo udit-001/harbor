@@ -1,8 +1,10 @@
 package web
 
 import (
+	"crypto/sha256"
 	"embed"
-	_ "embed"
+	"encoding/hex"
+	"strings"
 )
 
 //go:embed app.css
@@ -35,7 +37,17 @@ var Icon512 []byte
 var Manifest []byte
 
 //go:embed sw.js
-var ServiceWorker []byte
+var serviceWorkerTemplate string
 
 //go:embed stopped.html
 var StoppedPage []byte
+
+var ServiceWorker = []byte(strings.ReplaceAll(serviceWorkerTemplate, "__STOPPED_PAGE_VERSION__", assetVersion(StoppedPage)))
+var CSSVersion = assetVersion(CSS)
+
+func CSSURL() string { return "/css/app.css?v=" + CSSVersion }
+
+func assetVersion(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:8])
+}
