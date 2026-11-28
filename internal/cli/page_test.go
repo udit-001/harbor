@@ -165,6 +165,57 @@ func jsonTime(t *testing.T, out, field string) time.Time {
 	return ts
 }
 
+func TestPageUpdateRejectsMismatchedFile(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HARBOR_DATA_DIR", dir)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := store.CreateWorkspace("ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	pdf := filepath.Join("..", "extract", "testdata", "sample.pdf")
+	original, err := os.ReadFile(pdf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runWithStore(t, []string{"page", "add", pdf, "--workspace", "ws", "--title", "report"}, store)
+
+	src := filepath.Join(dir, "replacement.txt")
+	if err := os.WriteFile(src, []byte("wrong format"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := runWithStoreErr(t, []string{"page", "update", "report", "--file", src, "--status", "published"}, store); err == nil {
+		t.Fatalf("update accepted a text file for a PDF: %s", out)
+	}
+	managed, err := os.ReadFile(artifacts.Path(dir, "ws", "report", "pdf"))
+	if err != nil || !bytes.Equal(managed, original) {
+		t.Fatalf("rejected update changed the PDF: %v", err)
+	}
+	page, err := store.PageBySlug("report")
+	if err != nil || page.Status != "draft" {
+		t.Fatalf("rejected update changed metadata: %+v (%v)", page, err)
+	}
+}
+
+func TestPageAddIndexesExplicitFormat(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HARBOR_DATA_DIR", dir)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := store.CreateWorkspace("ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(dir, "extensionless")
+	if err := os.WriteFile(src, []byte("# Review notes\n\nquartzneedle"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "format override", "--format", "markdown"}, store)
+	out := runWithStore(t, []string{"search", "quartzneedle", "--json"}, store)
+	if !strings.Contains(out, `"slug": "format-override"`) {
+		t.Fatalf("search missed the imported Markdown body: %s", out)
+	}
+}
+
 func TestPageUpdateFileReplacesContent(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)

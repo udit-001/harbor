@@ -56,22 +56,29 @@ func ArtifactFormat(source, override string) string {
 	return ""
 }
 
-// ArtifactBodyText pulls the FTS body for an artifact from its raw bytes.
-// Text-bearing formats reuse the learn-tool extractors (html strips markup,
-// svg is xml so the same stripper works, pdf/md/txt go through FromFile);
-// binary image formats and excalidraw scenes return no prose — their title
-// and description carry the searchable signal. Callers pass the bytes they
-// already read; nothing is read twice.
+// ArtifactBodyText extracts the FTS body using the resolved artifact format.
+// PDF extraction uses the source path for its parser and optional fallback.
 func ArtifactBodyText(source, format string, data []byte) string {
+	var text string
 	switch format {
-	case "html", "svg":
+	case ArtifactHTML, ArtifactSVG:
 		return FromHTML(string(data))
-	case "text", "markdown", "pdf":
-		if r, err := FromFile(source); err == nil {
-			return r.Text
+	case ArtifactText:
+		text = decodeText(data)
+	case ArtifactMarkdown:
+		text = faithfulMarkdownText(data)
+	case ArtifactPDF:
+		var err error
+		text, _, _, err = extractPDF(source)
+		if err != nil {
+			return ""
 		}
 	}
-	return ""
+	text = Sanitize(text)
+	if strings.TrimSpace(text) == "" {
+		return ""
+	}
+	return text
 }
 
 // ValidArtifactFormat reports whether f is one of Harbor's artifact formats.

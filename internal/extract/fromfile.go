@@ -80,16 +80,17 @@ func extractText(path string) (string, string, error) {
 	return decodeText(data), "text", nil
 }
 
-// extractMarkdown converts markdown to structure-preserving plain text:
-// headings keep their line, code blocks (fenced) stay verbatim, and blank
-// lines survive so chapter detection sees the structure. This is a faithful
-// extractor for the source path — deliberately NOT the FTS-shaped
-// FromMarkdown, which strips code.
 func extractMarkdown(path string) (string, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", "", fmt.Errorf("read %s: %w", path, err)
 	}
+	return faithfulMarkdownText(data), "faithful-markdown", nil
+}
+
+// faithfulMarkdownText keeps headings on their own lines and preserves blank
+// lines and fenced code. FromMarkdown strips code instead.
+func faithfulMarkdownText(data []byte) string {
 	src := decodeText(data)
 	var out []string
 	inCode := false
@@ -108,7 +109,7 @@ func extractMarkdown(path string) (string, string, error) {
 		}
 		out = append(out, line)
 	}
-	return strings.Join(out, "\n"), "faithful-markdown", nil
+	return strings.Join(out, "\n")
 }
 
 // FromHTMLFaithful converts HTML to plain text while keeping block elements on

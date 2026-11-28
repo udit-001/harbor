@@ -50,17 +50,11 @@ func ExcalidrawView(meta PageMeta, rawURL string) string {
 
       function post(msg){ msg.source='harbor-ex'; parent.postMessage(msg,'*'); }
       function els(){ return api.getSceneElements().filter(function(e){ return !e.isDeleted; }); }
-      function st(){ return api.getAppState(); }
-        // Screen = (scene + scroll) * zoom; the #app div is the draw surface.
-        function surface(){ return document.getElementById('app').getBoundingClientRect(); }
-        function toScene(cx,cy){
-          var s=st(), z=s.zoom.value, r=surface();
-          return { x:(cx-r.left-s.scrollX)/z, y:(cy-r.top-s.scrollY)/z };
-        }
         function rectOf(e){
-          var s=st(), z=s.zoom.value, r=surface();
-          return { left:r.left+(e.x+s.scrollX)*z, top:r.top+(e.y+s.scrollY)*z,
-                   width:e.width*z, height:e.height*z };
+          var state=api.getAppState();
+          var p=window.ExcalidrawLib.sceneCoordsToViewportCoords({sceneX:e.x, sceneY:e.y}, state);
+          var z=state.zoom.value;
+          return { left:p.x, top:p.y, width:e.width*z, height:e.height*z };
         }
         // Topmost element whose bbox contains the point. Rotation is ignored —
         // good enough for anchoring; the pick is confirmed by selection anyway.
@@ -123,7 +117,8 @@ func ExcalidrawView(meta PageMeta, rawURL string) string {
         }
         function onDown(ev){
           if(!capturing) return;
-          var e=hitAt(toScene(ev.clientX, ev.clientY));
+          var p=window.ExcalidrawLib.viewportCoordsToSceneCoords({clientX:ev.clientX, clientY:ev.clientY}, api.getAppState());
+          var e=hitAt(p);
           if(e) post({type:'pick', id:e.id, label:label(e), rect:rectOf(e)});
         }
         window.addEventListener('message', onMsg);

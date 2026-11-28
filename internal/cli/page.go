@@ -194,8 +194,8 @@ var pageUpdateCmd = &cobra.Command{
 	Long: `Update a page by stable slug (find-then-update). The slug never changes.
 Use --title to rename, --description/--context to refresh provenance, --status
 to change readiness (draft/published/archived), and repeat --tag to replace the
-full tag set. Pass --file <path> to replace the page's HTML content: the new
-file is copied into the managed store (what the dashboard serves) and its body
+full tag set. Pass --file <path> to replace the page's content with a file in
+the same format. The new file is copied into the managed store and its body
 text is re-indexed.
 
 Examples:
@@ -249,7 +249,7 @@ Examples:
 			return formatError("failed to resolve page workspace", err)
 		}
 
-		// Content push: --file replaces the managed HTML and re-indexes its body
+		// Content push: --file replaces the managed file and re-indexes its body
 		// text in one step — the one command that makes an edit reach the human.
 		// The new content is staged beside the managed path, then renamed into
 		// place only after the DB update commits below, so a failed update can
@@ -264,9 +264,13 @@ Examples:
 			if strings.TrimSpace(string(data)) == "" {
 				return fmt.Errorf("--file %q is empty or blank — refusing to blank the page", filePath)
 			}
-			// The --file replacement must match the page's format: the stored
-			// filename is <slug>.<format>. Stage under the same name so the
-			// commit lands on the file the server serves for this format.
+			format := extract.ArtifactFormat(filePath, "")
+			if format == "" {
+				return fmt.Errorf("cannot determine format of --file %q; use a file with a recognized extension for the page's %q format", filePath, page.Format)
+			}
+			if format != page.Format {
+				return fmt.Errorf("--file %q has format %q, but page %q uses %q; provide a replacement in the same format", filePath, format, slug, page.Format)
+			}
 			var serr error
 			staged, serr = artifacts.Stage(resolveDataDir(), ws.Name, slug, page.Format, data)
 			if serr != nil {
@@ -359,7 +363,7 @@ func init() {
 	pageUpdateCmd.Flags().String("context", "", "Replace the page context")
 	pageUpdateCmd.Flags().String("status", "", "Set status: draft, published, archived")
 	pageUpdateCmd.Flags().StringArray("tag", nil, "Replace the full tag set (repeatable)")
-	pageUpdateCmd.Flags().String("file", "", "Replace the page HTML content from this file (copied into the managed store, body re-indexed)")
+	pageUpdateCmd.Flags().String("file", "", "Replace the page content with a file in the same format")
 }
 
 func printPagesJSON(s *db.Store, pages []db.Page) error {
