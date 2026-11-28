@@ -18,6 +18,7 @@ type PageViewData struct {
 	Tags         []string
 	IframeURL    string // iframe src: /raw for native formats, /view for text-frame
 	RawURL       string // /page/<slug>/raw — the pop-out target (raw bytes)
+	DownloadURL  string
 	BackURL      string // library URL preserving the current filter
 	PrevURL      string // "" when no previous page in the current set
 	NextURL      string // "" when no next page in the current set
@@ -105,6 +106,9 @@ func pageViewHeader(d PageViewData) string {
 	}
 	b.WriteString(`<button class="icon-btn" id="commentBtn" aria-haspopup="dialog" aria-expanded="false" aria-label="Comments" data-tooltip="Comments">` + iconComment() + `</button>`)
 	b.WriteString(`<button class="icon-btn" id="modeBtn" data-tooltip="Toggle full / container" aria-label="Toggle view mode">` + iconExpand() + `</button>`)
+	if d.DownloadURL != "" {
+		b.WriteString(`<a class="icon-btn" href="` + e(d.DownloadURL) + `" data-tooltip="Download artifact" aria-label="Download artifact">` + iconDownload() + `</a>`)
+	}
 	b.WriteString(`<a class="icon-btn" href="` + e(d.RawURL) + `" target="_blank" rel="noopener" data-tooltip="Pop out" aria-label="Pop out">` + iconPopOut() + `</a>`)
 	b.WriteString(`</div></header>`)
 	return b.String()
@@ -118,6 +122,9 @@ func iconNext() string {
 }
 func iconExpand() string {
 	return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>`
+}
+func iconDownload() string {
+	return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>`
 }
 func iconPopOut() string {
 	return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14 21 3"/></svg>`

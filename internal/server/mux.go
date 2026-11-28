@@ -1,8 +1,12 @@
 package server
 
 import (
+	"bytes"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -143,7 +147,8 @@ func NewMux(store *db.Store, dataDir string, devCSS bool) *http.ServeMux {
 	// App pages
 	mux.HandleFunc("GET /", handleAppShell(store))
 	mux.HandleFunc("GET /page/{slug}", handlePageView(store, dataDir))
-	mux.HandleFunc("GET /page/{slug}/raw", handlePageRaw(store, dataDir))
+	mux.HandleFunc("GET /page/{slug}/raw", handleArtifactFile(store, dataDir, false))
+	mux.HandleFunc("GET /page/{slug}/download", handleArtifactFile(store, dataDir, true))
 	mux.HandleFunc("GET /page/{slug}/view", handlePageViewDoc(store, dataDir))
 	mux.HandleFunc("GET /page/{slug}/assets/{path...}", handlePageAssets(store))
 	mux.HandleFunc("GET /about", handleAboutPage(store))
@@ -527,9 +532,6 @@ func managedArtifactPath(dataDir, workspaceName, slug, format string) string {
 	return artifacts.Path(dataDir, workspaceName, slug, format)
 }
 
-// formatContentTypes maps each page format to the content type its raw bytes
-// are served as. Only native-family formats reach the raw endpoint; the view
-// endpoint renders text-frame formats from these same bytes.
 func formatContentType(format string, data []byte) string {
 	switch format {
 	case extract.ArtifactPDF:
@@ -537,7 +539,7 @@ func formatContentType(format string, data []byte) string {
 	case extract.ArtifactSVG:
 		return "image/svg+xml"
 	case extract.ArtifactImage:
-		ct := http.DetectContentType(data) // png/jpeg/gif/webp/bmp
+		ct := http.DetectContentType(data)
 		if !strings.HasPrefix(ct, "image/") {
 			return "application/octet-stream"
 		}
@@ -553,27 +555,70 @@ func formatContentType(format string, data []byte) string {
 	}
 }
 
-// handlePageRaw serves a page's file byte-for-byte, as the agent wrote it:
-// native formats (html/pdf/svg/image) are the iframe src and pop-out target;
-// markdown/text bytes feed the view endpoint. No restyle, no injection, no
-// theme toggle. 404 when the page or its managed file is missing.
-func handlePageRaw(store *db.Store, dataDir string) http.HandlerFunc {
+func downloadExtension(format, contentType string, data []byte) string {
+	switch format {
+	case extract.ArtifactMarkdown:
+		return ".md"
+	case extract.ArtifactText:
+		return ".txt"
+	case extract.ArtifactImage:
+		switch contentType {
+		case "image/png":
+			return ".png"
+		case "image/jpeg":
+			return ".jpg"
+		case "image/gif":
+			return ".gif"
+		case "image/webp":
+			return ".webp"
+		case "image/bmp":
+			return ".bmp"
+		case "image/x-icon":
+			if bytes.HasPrefix(data, []byte("\x00\x00\x02\x00")) {
+				return ".cur"
+			}
+			return ".ico"
+		default:
+			return ".bin"
+		}
+	default:
+		return "." + format
+	}
+}
+
+func handleArtifactFile(store *db.Store, dataDir string, attachment bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		page, err := store.PageBySlug(r.PathValue("slug"))
+		var ws db.Workspace
+		if err == nil {
+			ws, err = store.GetWorkspace(page.WorkspaceID)
+		}
 		if err != nil {
-			writeRawNotFound(w)
+			if attachment && !errors.Is(err, sql.ErrNoRows) {
+				http.Error(w, "Could not look up the artifact in Harbor. Try again.", http.StatusInternalServerError)
+			} else {
+				writeRawNotFound(w)
+			}
 			return
 		}
-		wsName := ""
-		if ws, werr := store.GetWorkspace(page.WorkspaceID); werr == nil {
-			wsName = ws.Name
-		}
-		data, err := os.ReadFile(managedArtifactPath(dataDir, wsName, page.Slug, page.Format))
+		data, err := os.ReadFile(managedArtifactPath(dataDir, ws.Name, page.Slug, page.Format))
 		if err != nil {
-			writeRawNotFound(w)
+			switch {
+			case !attachment:
+				writeRawNotFound(w)
+			case errors.Is(err, os.ErrNotExist):
+				http.Error(w, "Artifact file is missing. Restore the file in Harbor and try again.", http.StatusNotFound)
+			default:
+				http.Error(w, "Could not read the artifact file. Check the file in Harbor and try again.", http.StatusInternalServerError)
+			}
 			return
 		}
-		w.Header().Set("Content-Type", formatContentType(page.Format, data))
+		contentType := formatContentType(page.Format, data)
+		w.Header().Set("Content-Type", contentType)
+		if attachment {
+			name := page.Slug + downloadExtension(page.Format, contentType, data)
+			w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+		}
 		_, _ = w.Write(data)
 	}
 }
@@ -728,6 +773,7 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 			Tags:         tags,
 			IframeURL:    iframeURL,
 			RawURL:       "/page/" + page.Slug + "/raw",
+			DownloadURL:  "/page/" + page.Slug + "/download",
 			BackURL:      "/" + filterQueryString(filter, q),
 			PrevURL:      prevURL,
 			NextURL:      nextURL,

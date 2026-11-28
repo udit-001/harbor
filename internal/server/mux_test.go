@@ -2,6 +2,7 @@ package server
 
 import (
 	"encoding/json"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -299,6 +300,102 @@ func TestSVGPageViewRoutes(t *testing.T) {
 	raw := env.get(t, "/page/morning-loop/raw")
 	if got := raw.Body.String(); got != svg {
 		t.Error("svg raw body not byte-for-byte")
+	}
+}
+
+func TestPageDownload(t *testing.T) {
+	env := newTestEnv(t)
+	wsID := env.workspaceID(t)
+	dir := filepath.Join(env.dataDir, "store", "alpha")
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		format, ext, body string
+	}{
+		{"html", ".html", `<link rel="stylesheet" href="assets/style.css"><main>Hello</main>`},
+		{"markdown", ".md", "# Notes\n"},
+		{"text", ".txt", "Notes\n"},
+		{"pdf", ".pdf", "%PDF-1.7\n"},
+		{"svg", ".svg", `<svg xmlns="http://www.w3.org/2000/svg"/>`},
+		{"excalidraw", ".excalidraw", `{"type":"excalidraw","elements":[]}`},
+		{"image", ".png", "\x89PNG\r\n\x1a\n"},
+		{"image", ".jpg", "\xff\xd8\xff"},
+		{"image", ".gif", "GIF89a"},
+		{"image", ".webp", "RIFF\x00\x00\x00\x00WEBPVP8 "},
+		{"image", ".bmp", "BM"},
+		{"image", ".ico", "\x00\x00\x01\x00\x01\x00"},
+		{"image", ".cur", "\x00\x00\x02\x00\x01\x00"},
+		{"image", ".bin", "unrecognized image bytes"},
+	} {
+		t.Run(tc.ext, func(t *testing.T) {
+			page, err := env.store.CreatePage(wsID, "Download "+tc.ext, "", "", "", tc.format, "", "", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, page.Slug+"."+tc.format), []byte(tc.body), 0644); err != nil {
+				t.Fatal(err)
+			}
+			path := "/page/" + page.Slug
+			download := env.get(t, path+"/download")
+			if download.Code != http.StatusOK || download.Body.String() != tc.body {
+				t.Fatalf("download returned %d and %q", download.Code, download.Body.String())
+			}
+			disposition, params, err := mime.ParseMediaType(download.Header().Get("Content-Disposition"))
+			if err != nil || disposition != "attachment" || params["filename"] != page.Slug+tc.ext {
+				t.Errorf("unexpected download disposition %q", download.Header().Get("Content-Disposition"))
+			}
+			raw := env.get(t, path+"/raw")
+			if raw.Code != http.StatusOK || raw.Body.String() != tc.body || raw.Header().Get("Content-Disposition") != "" || raw.Header().Get("Content-Type") != download.Header().Get("Content-Type") {
+				t.Errorf("raw returned %d, %v, %q", raw.Code, raw.Header(), raw.Body.String())
+			}
+			view := env.get(t, path).Body.String()
+			if !strings.Contains(view, `href="`+path+`/download" data-tooltip="Download artifact"`) {
+				t.Error("page toolbar is missing the download link")
+			}
+		})
+	}
+
+	missingFile, err := env.store.CreatePage(wsID, "Missing File", "", "", "", "html", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unreadableFile, err := env.store.CreatePage(wsID, "Unreadable File", "", "", "", "html", "", "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, unreadableFile.Slug+".html"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		slug string
+		want int
+	}{
+		{"missing-page", http.StatusNotFound},
+		{missingFile.Slug, http.StatusNotFound},
+		{unreadableFile.Slug, http.StatusInternalServerError},
+	} {
+		path := "/page/" + tc.slug
+		download := env.get(t, path+"/download")
+		if download.Code != tc.want || download.Header().Get("Content-Disposition") != "" {
+			t.Errorf("%s/download returned %d, disposition %q, body %q", path, download.Code, download.Header().Get("Content-Disposition"), download.Body.String())
+		}
+		raw := env.get(t, path+"/raw")
+		if raw.Code != http.StatusNotFound || raw.Body.String() != "page not found" || raw.Header().Get("Content-Disposition") != "" {
+			t.Errorf("%s/raw returned %d, %v, %q", path, raw.Code, raw.Header(), raw.Body.String())
+		}
+	}
+}
+
+func TestPageDownloadLookupFailure(t *testing.T) {
+	env := newTestEnv(t)
+	if err := env.store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	res := env.get(t, "/page/unavailable/download")
+	if res.Code != http.StatusInternalServerError || res.Header().Get("Content-Disposition") != "" {
+		t.Errorf("download returned %d, disposition %q, body %q", res.Code, res.Header().Get("Content-Disposition"), res.Body.String())
 	}
 }
 
