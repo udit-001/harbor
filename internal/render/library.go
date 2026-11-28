@@ -140,7 +140,7 @@ func libraryTopbar(data LibraryData) string {
 	// title ("All pages") is the single location label and lives here in the
 	// topbar (with the count beside it), not duplicated in the body. The status
 	// filter is a pill switch next to the title; the search box rides right.
-	return `<div class="topbar"><h1 class="title">All pages<span class="count">` + fmt.Sprintf("%d", data.Total) + ` pages</span></h1>` + libraryStatusSeg(data.Filter.Status) + `<div class="search"><input id="q" type="search" placeholder="Search pages…" aria-label="Search pages"` + searchVal + `></div><button id="theme-toggle" type="button" class="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
+	return `<div class="topbar"><h1 class="title">All pages<span class="count">` + fmt.Sprintf("%d", data.Total) + ` pages</span></h1>` + libraryStatusSeg(data.Filter.Status) + `<div class="search"><input id="q" type="search" placeholder="Search pages…" aria-label="Search pages" aria-keyshortcuts="/"` + searchVal + `><kbd aria-hidden="true" title="Press / to focus search">/</kbd></div><button id="theme-toggle" type="button" class="theme-toggle" title="Toggle theme" aria-label="Toggle theme">
 <svg class="moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
 <svg class="sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>
 </button></div>`
@@ -390,6 +390,14 @@ func libraryScript(data LibraryData) string {
       apply(); push();
     });
   }
+  document.addEventListener('keydown',function(ev){
+    if(ev.key!=='/'||ev.defaultPrevented||ev.isComposing||ev.ctrlKey||ev.metaKey||ev.altKey) return;
+    var target=ev.target;
+    if(target instanceof HTMLElement && (target.isContentEditable||target.closest('input,textarea,select,[role="textbox"]'))) return;
+    ev.preventDefault();
+    input.focus();
+  });
+
   // Search — live, client-side.
   var debounce;
   input.addEventListener('input',function(){
@@ -479,10 +487,14 @@ a{text-decoration:none;color:inherit}
 .topbar{flex:none;display:flex;align-items:center;gap:16px;height:52px;padding:0 24px;background:var(--surface);border-bottom:1px solid var(--border)}
 .topbar .title{display:flex;align-items:baseline;gap:8px;font-size:15px;font-weight:700;color:var(--strong);white-space:nowrap}
 .topbar .title .count{color:var(--muted);font:400 12.5px var(--font)}
-.search{flex:1;max-width:460px;margin-left:auto}
-.search input{width:100%;padding:5px 12px;border:1px solid var(--border);border-radius:var(--rs);
-background:var(--bg);font:400 14px var(--font);color:var(--text);outline:none;transition:border-color .1s}
-.search input:focus{border-color:var(--acc)}
+.search{display:flex;align-items:center;flex:1;min-width:0;max-width:460px;margin-left:auto;
+background:var(--bg);border:1px solid var(--border);border-radius:var(--rs)}
+.search input{flex:1;min-width:0;padding:5px 12px;border:0;border-radius:inherit;
+background:transparent;font:400 14px var(--font);color:var(--text);outline:none}
+.search:focus-within{outline:2px solid var(--acc);outline-offset:1px}
+.search kbd{flex:none;margin-right:5px;min-width:19px;padding:3px 5px;text-align:center;
+border:1px solid var(--border);border-radius:4px;color:var(--muted);font:600 12px/1 var(--font)}
+.search:focus-within kbd{display:none}
 :focus-visible{outline:2px solid var(--acc);outline-offset:1px}
 .link:focus-visible,.row:focus-visible,.status-seg a:focus-visible,.clear:focus-visible,.theme-toggle:focus-visible{border-radius:var(--rs)}
 .theme-toggle{flex:none;position:relative;width:32px;height:32px;border:1px solid var(--border);
