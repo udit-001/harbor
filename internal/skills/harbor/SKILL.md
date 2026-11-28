@@ -1,143 +1,42 @@
 ---
 name: harbor
-description: Use harbor when you build an artifact worth keeping — an HTML page, markdown doc, PDF, SVG or other image, or excalidraw drawing — register it (harbor page add), group it into a workspace (harbor workspace), tag it (harbor tag), or give it shared styles/scripts (harbor asset); also when a human asks you to save, organize, find, or review your work (harbor search, page list/read), to run the dashboard (harbor start / stop), or to answer page feedback (harbor comments list/watch, harbor change add).
+description: Save or update artifacts worth sharing or keeping, including HTML, Markdown, plain text, PDFs, images, SVGs, and Excalidraw. Use for finding artifacts, organizing workspaces and tags, sharing assets, running the dashboard, or resolving page comments.
 ---
 
 # Harbor
 
-A local library for agent-produced artifacts: you build something — an HTML
-dashboard, a markdown report, a PDF, a diagram, a sketch — Harbor imports a
-copy, and a human browses, searches, and reviews it in a web dashboard.
+## Save or update an artifact
 
-Write it `harbor` — the British spelling `harbour` is wrong.
+1. **Search first.** Save supported artifacts a human would want to see or keep, even if they didn't ask. Run `harbor search "<what it shows>"` to decide whether to update an existing slug or import a new page.
+2. **Resolve the workspace.** Import from the project folder. If the workspace is missing or the destination is unclear, see [Workspace selection](#workspace-selection). Create any tags you plan to apply with `harbor tag create "<name>" --description "<what the tag groups>"` before using them.
+3. **Save the served copy.** For a new page, record what it shows and why it exists so someone can find it later:
 
-The leading idea: **anything you build that a human would want to see or keep
-belongs in harbor.** Register it the moment you make it — `harbor page add`
-imports a copy into a managed store (safe from temp-dir wipes, out of project
-folders) and makes it searchable and browseable. The bar for importing is low
-and automatic: if a human would want to see or keep it, it goes in the library
-without waiting to be asked. A made-but-unregistered artifact is the exception,
-not the rule.
-
-## Formats
-
-Harbor stores seven formats and picks one automatically from the file's
-extension: html · markdown · pdf · text · svg · image (png/jpg/gif/webp/bmp) ·
-excalidraw. Import is the same command for every format — just point
-`harbor page add` at the file. Pass `--format <one-of-the-seven>` only when the
-extension misleads.
-
-## Workflow (do these in order)
-
-**First, the gate — decided before importing:** is it something a human would
-want to see or keep? That's the worth-keeping test. Yes → it belongs in the
-library (import it). A truly throwaway fragment (a scratch layout, a dead-end
-mockup) → skip harbor; don't pollute the library.
-
-1. **Create the workspace once, from your project folder.** Run
-   `harbor workspace create "<name>" --description "<what this work is>"`
-   inside the project directory — harbor binds that folder to the workspace.
-   `harbor workspace bindings` lists that folder → the workspace, which is how
-   you know the binding landed. The description powers disambiguation and
-   search.
-2. **Create tags before pages** (tags cannot auto-create):
-   `harbor tag create "<name>" --description "<why it exists>"`.
-3. **Import the artifact** with provenance so it can be found later:
-
-   ```
-   harbor page add <your-file> \
-       --description "what it shows" \
-       --context "where it came from / why I made it" \
-       --tag <tag1> --tag <tag2>
+   ```bash
+   harbor page add <file> --description "<what it shows>" \
+     --context "<where it came from or why it exists>"
    ```
 
-   - Any supported format works — `<your-file>` can be `.md`, `.pdf`, `.svg`,
-     `.png`, `.excalidraw`, …
-   - `description` = *what it shows* (a reader summary).
-   - `context` = *where it came from / why it exists* (provenance).
-   - Both are full-text searched (as is the document body for text-bearing
-     formats), so a future session can rediscover the artifact by describing it.
-4. **Publish when it's ready:** `harbor page update <slug> --status published`.
+   Add `--tag <name>` for each applicable tag. If Harbor cannot infer the format or infers the wrong one, pass `--format`; see `harbor page add --help` for accepted values. For an existing page, run `harbor page update <slug> --file <file>` with a replacement in the same format. Harbor serves its managed copy, so push changes from your working file with this command to refresh the view and search index.
+4. **Verify and share.** Run `harbor page read <slug>` and check the recorded workspace and format. Set `--status published` with `harbor page update` when the artifact is ready to share. Give the human the slug or dashboard link.
 
-## Shared assets
+## Workspace selection
 
-An artifact that needs a stylesheet or script beside it references workspace
-assets — they serve themselves next to every page in that workspace:
+For imports, Harbor uses `--workspace`, the working folder's nearest binding, the current workspace, then the only workspace if there is one. Inspect `harbor workspace bindings` when a project resolves to the wrong workspace; a binding takes precedence over `harbor workspace use`.
 
-1. Write the file once: `harbor asset create style.css -w <name> --body-file <path>`.
-2. Reference it relatively from any page in that workspace:
-   `<link rel="stylesheet" href="assets/style.css">`.
+Create a workspace from the project folder with `harbor workspace create "<name>" --description "<what belongs here>"`. To map the folder to an existing workspace, use `harbor workspace bind <name>`. To remove a mapping, run `harbor workspace unbind` from the folder that owns it. Confirm the intended mapping with `harbor workspace bindings` after any change.
 
-Assets are plain files — edit them directly at the directory
-`harbor asset list` prints. Pages are the opposite: the **served copy**
-changes only through `harbor page update --file`, because the push is what
-refreshes search and open dashboard tabs.
+## Resolve page comments
 
-## Deterministic behaviors
+1. **Read the open queue.** Run `harbor comments list`, or add `--page <slug>` when asked about one page. Use the comment ID, target, and body to identify each requested edit. `harbor comments watch` is a live tail for humans; use `list` for snapshots.
+2. **Edit the working file.** For an HTML walkthrough, put a stable `data-cf-change="<id>"` marker on the edited element **before** pushing the file. The walkthrough skips entries whose marker is missing from the served copy.
+3. **Push and record.** Run `harbor page update <slug> --file <file>` successfully before recording an HTML walkthrough entry with `harbor change add <slug> --change-id <id> --title "<what changed>" --comment <commentId>`. Add `--description` when the reader needs the reason. For other formats, the file update is the deliverable.
+4. **Close only addressed comments.** Run `harbor comments update <commentId> --status done` after the edit reaches the served copy. Re-list the scoped queue and report any comments that remain open.
 
-- **Every worth-keeping artifact you build belongs in harbor by default.**
-  Import it the moment you produce one — don't wait to be asked. The
-  worth-keeping test is the low, automatic gate: if a human would want to see
-  it, it's in.
-- **The workspace resolves as** `--workspace`, then this folder's binding,
-  then the current workspace, then the only workspace that exists. The binding
-  outranks the current workspace, so when a page lands somewhere unexpected,
-  run `harbor workspace bindings` first: `harbor workspace bind <name>` sets a
-  folder's mapping, `harbor workspace unbind` removes it. `harbor page add`
-  **fails fast** when nothing resolves or a named workspace is missing; the
-  error prints the exact fix, and imports never auto-create workspaces.
-- **Search first, then update.** Before making a new page, find an existing one
-  by what it was for: `harbor search "<what it is about>"`. If a page already
-  covers it, update it by slug instead of duplicating.
-- **Status is manual** (`draft` / `published` / `archived`). Open feedback is
-  derived from the comments queue — there is no stored "has feedback" flag.
+## Share workspace assets
 
-## Responding to feedback
+For an HTML page that needs a shared stylesheet or script, write it with `harbor asset create style.css --workspace <name> --body-file <path>`. Reference it as `assets/style.css`. Update the asset directly at the path reported by `harbor asset list --workspace <name>`. Verify that the page loads the asset from its own workspace.
 
-Humans leave anchored comments on your pages; you answer them by editing the
-page. Pull the open queue with `harbor comments list` (defaults to open; each
-row shows `page / quote / body`). Do that once, handle every comment, then
-re-list to confirm the queue is empty. Never run a blocking tail (`harbor
-comments watch` blocks until Ctrl-C) as an agent step — snapshot with `list`
-instead.
+## Find artifacts or run the dashboard
 
-For each open comment, in order:
-
-1. **Read it** — the `harbor comments list` row shows
-   `page / quote / body` so you know exactly what to change.
-2. **Edit the artifact, then push it back.** After `page add`, the **served
-   copy** lives in the managed store — editing your original working file
-   changes nothing the human can see. Address the comment in your working copy, then
-   push it with `harbor page update <slug> --file <your-file>`. `--file`
-   replaces the stored copy (same format) and re-indexes its body — it's the
-   only way your edit reaches the human.
-3. **Mark the changed element** with a stable id on the element you edited:
-   `data-cf-change="<id>"` (a short slug, e.g. `cf-1`). HTML pages only —
-   non-HTML formats have no DOM to mark, so skip this step and the next for
-   them.
-4. **Record the change** so the human is walked through what you did:
-   `harbor change add <slug> --change-id <id> --title "what I changed" \
-   --description "why" [--comment <commentId>]`
-5. **Close the comment** once addressed: `harbor comments update <commentId> --status done`.
-
-Repeat until re-running `harbor comments list` returns no open comments — that
-queue-empty check is when the work is done.
-
-The change's `--title`/`--description` is what the walkthrough shows — write it
-for someone who hasn't seen the diff. `--description` optional; `--title` is
-required.
-
-## Finding things
-
-- `harbor search "<query>"` — full-text across title, description, context,
-  page body, and tag names/descriptions. Use it to find anything you built in a
-  past session.
-- `harbor page list [--workspace X] [--tag Y] [--status Z] [--search Q]`.
-- `harbor page read <slug>` — full record (provenance, tags).
-
-## Browser
-
-`harbor start` serves the Library dashboard. Humans browse there; you operate
-through the CLI above. Native formats render byte-for-byte as made — Harbor
-never restyles or injects into them; markdown/text get a derived reading view,
-excalidraw opens in a read-only viewer.
+- Use `harbor search "<query>"` for a topic, `harbor page list --help` for filters, and `harbor page read <slug>` for the record.
+- Run `harbor start` and use the URL it prints. Run `harbor stop` when asked to stop the dashboard.
