@@ -1,13 +1,20 @@
 # Harbor CLI reference
 
-Use `harbor <command> --help` for flags and accepted values. Most commands accept `--json`. For agent workflows (save an artifact, resolve comments, share assets), see the [bundled Harbor skill](../internal/skills/harbor/SKILL.md). For builds or releases, see [Project setup](project-setup.md).
+Command syntax, flags, and examples are grouped by task below. Use `harbor <command> --help` to inspect the installed version. Most commands accept `--json` for machine-readable output. For agent workflows (save an artifact, resolve comments, share assets), see the [bundled Harbor skill](../internal/skills/harbor/SKILL.md). For builds or releases, see [Project setup](project-setup.md).
 
 ## Start, install, or navigate the dashboard
 
 ```bash
-harbor init
-harbor start
-harbor stop
+harbor init                                  # Create config and database if needed
+harbor init --force                          # Recreate the database; discards existing records
+harbor start                                 # Start in the background
+harbor start --port 9090 --no-open           # Override the port and print the URL
+harbor start --foreground                   # Keep the server attached to the terminal (-f)
+harbor start --foreground --dev-css          # Serve rebuilt CSS from disk; run from the repo root
+harbor stop                                  # Stop the running dashboard
+harbor dev                                   # Hot-reload Go and CSS from the repo root
+harbor dev --port 9090 --no-open
+harbor nav /page/<slug>                       # Navigate the open dashboard
 ```
 
 Open the URL printed by `harbor start`. If Harbor is already running, `start` reuses it. `--no-open` prints the URL without opening a browser; `--foreground` keeps the server attached to the terminal. `harbor init` preserves an existing database; `--force` recreates it.
@@ -20,13 +27,23 @@ Open the URL printed by `harbor start`. If Harbor is already running, `start` re
 
 Workspace-scoped commands such as `page add` resolve an explicit `--workspace` first, then the nearest bound folder, the current workspace, and finally the only workspace if there is one. A binding applies to its folder and descendants; the deepest match wins.
 
-| Task | Command |
-| --- | --- |
-| Create a workspace and bind the current project folder | `harbor workspace create <name>` |
-| Bind the current folder to an existing workspace | `harbor workspace bind <name>` |
-| Inspect the governing binding (`*`) | `harbor workspace bindings` |
-| Set the fallback workspace | `harbor workspace use <name>` |
-| Remove the current folder's own binding | `harbor workspace unbind` |
+```bash
+harbor workspace list
+harbor workspace stats                              # Page counts by workspace
+harbor workspace create "Research"                  # Set current and bind the project folder
+harbor workspace create "Design" --dir ./design      # Place workspace files at a custom path
+harbor workspace create "Finance" --topic "Q3" --description "Quarterly reports"
+harbor workspace bind research                      # Bind the current folder
+harbor workspace bind research --dir ./experiment   # Bind a specific folder
+harbor workspace bindings                           # * marks the governing binding
+harbor workspace unbind                             # Remove this folder's own binding
+harbor workspace unbind --dir ./experiment          # Remove a specific binding
+harbor workspace use research                       # Set the fallback workspace
+harbor workspace current                            # Show current workspace and governing binding
+harbor workspace rename "Finance Reports" -w finance
+harbor workspace delete <name>                      # Delete workspace and its directory; prompts
+harbor workspace delete <name> --force              # Skip the prompt
+```
 
 **Moved project:** Bind the new folder, remove the old mapping with `harbor workspace unbind --dir <old-path>`, then run `harbor workspace bindings` from the new folder. `unbind` acts on the exact path, so it won't remove a binding inherited from a parent.
 
@@ -36,39 +53,125 @@ A page holds one artifact: HTML, Markdown, plain text, PDF, SVG, an image, or an
 
 ```bash
 harbor page add notes.md --description "Experiment results"
+harbor page add diagram.png --workspace design
+harbor page add report.html --workspace finance --title "Q3 Report" \
+    --description "Quarterly totals" --context "Prototype v2" --tag finance
+harbor page add results.log --format text
+harbor page list
+harbor page list --workspace finance --status published
+harbor page list --tag finance --search "quarterly totals"
+harbor page read <slug>
 harbor page read <slug> --json
+harbor page update <slug> --description "Revised totals"
+harbor page update <slug> --status published
+harbor page update <slug> --tag finance --tag chart
 harbor page update <slug> --file revised.md
+harbor page delete <slug>                            # Remove the page and its managed file
 ```
 
 **Served copy:** `page read --json` reports `managedPath`. Revise the working file, then push it with `page update --file`. The replacement must match the page's format; Harbor replaces the served copy and refreshes its search index. Without `--file`, `page update` changes metadata only. `page update --tag` replaces the full tag set; repeat it for each tag to keep. Set status to `draft`, `published`, or `archived` with `--status`.
 
 **Download:** Open the page and click **Download artifact** beside **Pop out**. It saves the original stored bytes with a usable filename, without comments, walkthrough records, or workspace assets. Use it for an attachment; **Pop out** opens the raw file at a local URL. HTML or SVG that references separate assets may look different away from Harbor.
 
-## Find a page or repair its index
+## Tags
 
-Use `harbor search "<query>"` for full-text search across page metadata, extracted body text, and tags. Use `harbor page list --help` for inventory filters. If body text is missing, run `harbor search --rebuild-index`; add `--force` to clear and rebuild existing body text too.
+```bash
+harbor tag list
+harbor tag create finance --description "Quarterly reports and budget work"
+harbor tag update finance --description "Reporting and financial planning"
+harbor tag delete finance                           # Detach the tag from all pages
+```
+
+## Search and index maintenance
+
+Full-text search covers page metadata, extracted body text, and tags. Filtering by workspace, status, or tag narrows the results.
+
+```bash
+harbor search "quarterly totals"
+harbor search "chart" --workspace finance --status published
+harbor search "chart" --tag finance
+harbor search --rebuild-index                        # Extract body text where missing
+harbor search --rebuild-index --force                # Clear and rebuild all body text
+```
 
 ## Read feedback or record a walkthrough
 
-Use `harbor comments list --page <slug>` for the open queue on one page or omit `--page` for all open comments. Use `--status` for other states and `harbor comments watch` to follow new comments. The browser writes feedback to the database; the artifact file stays unchanged. HTML supports text and element anchors, SVG and Excalidraw support element anchors, and every format supports whole-page feedback.
+The browser writes feedback to the database; the artifact file stays unchanged. HTML supports text and element anchors, SVG and Excalidraw support element anchors, and every format supports whole-page feedback.
 
-**Walkthrough:** Put `data-cf-change="<id>"` on the edited HTML element before pushing the served copy. Record the entry with `harbor change add <slug> --change-id <id> --title "<what changed>" --comment <comment-id>`. The dashboard skips entries whose markers are missing. For the edit, record, and close sequence, follow [Resolve page comments](../internal/skills/harbor/SKILL.md#resolve-page-comments).
+```bash
+harbor comments list                                # Open comments by default
+harbor comments list --page <slug>
+harbor comments list --status in-progress
+harbor comments list --status done
+harbor comments watch                               # Follow new open comments
+harbor comments update <id> --status in-progress
+harbor comments update <id> --status done
+```
+
+**Walkthrough:** Put `data-cf-change="<id>"` on the edited HTML element before pushing the served copy. `--change-id` and `--title` are required; `--description` and `--comment` are optional. The dashboard skips entries whose markers are missing. For the edit, record, and close sequence, follow [Resolve page comments](../internal/skills/harbor/SKILL.md#resolve-page-comments).
+
+```bash
+harbor change add <slug> --change-id cf-1 --title "Widen the chart" \
+    --description "Expanded the chart to full width" --comment 3
+harbor change list <slug>
+```
 
 ## Share a workspace asset
 
 ```bash
 harbor asset create report.css --body-file ./report.css
 harbor asset list
+harbor asset list --workspace finance
+harbor asset create report.css --workspace finance --body-file ./report.css
 ```
 
 Reference the file as `assets/report.css`, relative to the artifact. Harbor serves it from the page's own workspace, regardless of your current workspace. `asset list` reports the actual directory; edit assets there directly. Imported pages use the managed store instead of the workspace's asset directory.
 
-## Inspect configuration or maintain data
+## Configuration and storage
 
-| Task | Start here |
-| --- | --- |
-| Locate the config, database, or port | `harbor config read` |
-| Change the data directory or port | `harbor config set --help` |
-| Inspect or manage database migrations | `harbor migrate --help` |
-| Check, install, or uninstall bundled agent skills | `harbor skills --help` |
-| Check or upgrade the installed binary | `harbor version` / `harbor upgrade --help` |
+```bash
+harbor config read                       # Show config path, data directory, database, and port
+harbor config set data_dir ~/my-harbor
+harbor config set port 8080
+```
+
+The default data directory is `~/.harbor`. SQLite metadata and search live in `<data-dir>/harbor.db`; the served file lives at `<data-dir>/store/<workspace>/<slug>.<format>` (for example, `notes.markdown`). The workspace directory holds its own `assets/` files. On Linux, Harbor keeps `harbor.toml` and `server.pid` in `~/.config/harbor/` unless `XDG_CONFIG_HOME` overrides it.
+
+## Migrations
+
+```bash
+harbor migrate status
+harbor migrate up                        # Apply pending migrations
+harbor migrate down                      # Roll back the most recent migration
+harbor migrate up-to <version>
+harbor migrate down-to <version>
+```
+
+## Agent skills
+
+```bash
+harbor skills check
+harbor skills install                    # Choose from detected agent families
+harbor skills install --all               # Install for all detected families
+harbor skills install --project           # Install at project level
+harbor skills install --agents-only       # Target .agents/skills only
+harbor skills install --claude-only       # Target .claude/skills only
+harbor skills uninstall                   # Choose installs to remove
+harbor skills uninstall --all             # Remove all discovered installs
+```
+
+## Build and upgrade
+
+```bash
+harbor tailwind download                 # Install the CSS build tool at .bin/tailwindcss
+harbor tailwind download --force          # Re-download even if already present
+harbor tailwind download --version v4.3.1 # Request a specific Tailwind version
+harbor build                             # Rebuild CSS, generate templ if installed, compile Go
+harbor build --no-css                     # Compile Go using committed generated files
+harbor version
+harbor upgrade                            # Install the latest version with go install
+harbor upgrade --no-skills                # Skip the skill-upgrade prompt
+harbor upgrade --force                    # Reinstall even if already up to date
+```
+
+Run build commands from the repository root. See [Project setup](project-setup.md) for prerequisites, regeneration, and testing.
