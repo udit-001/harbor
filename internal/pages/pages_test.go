@@ -309,3 +309,28 @@ func TestReindexRewritesBodyTextFromTheServedFile(t *testing.T) {
 		t.Fatalf("body text = %q, want the served file's text", page.BodyText)
 	}
 }
+
+// TestCreateIndexesExcalidrawText is the regression test for drawings that
+// could not be found. Every other format contributes body text to the index;
+// excalidraw had no extraction case, so the page stored an empty body and its
+// labels were unsearchable.
+func TestCreateIndexesExcalidrawText(t *testing.T) {
+	w, store, _ := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	drawing := []byte(`{"type":"excalidraw","version":2,"elements":[{"id":"a","type":"text","text":"quarterly funnel sketch"}]}`)
+	if _, err := w.Create(Create{
+		Workspace: ws, Title: "whiteboard review", Source: "/src/funnel.excalidraw",
+		Format: "excalidraw", Data: drawing,
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	found, err := store.ListPages(db.PageFilter{Query: "sketch"})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	if len(found) != 1 || found[0].Slug != "whiteboard-review" {
+		t.Fatalf("search for drawing text returned %+v, want the drawing's page", found)
+	}
+}
