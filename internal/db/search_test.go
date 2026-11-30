@@ -149,3 +149,33 @@ func hasSlug(pages []Page, slug string) bool {
 	}
 	return false
 }
+
+// TestSearchDoesNotPrefixSingleLetters is the regression test for a search box
+// that found too much: "c++" tokenizes to the one-word query "c", and a prefix
+// star on a single letter also matched "chart". A one-letter word now matches
+// that word, not every word that begins with it.
+func TestSearchDoesNotPrefixSingleLetters(t *testing.T) {
+	s := newTestStore(t)
+	ws := seedWorkspace(t, s, "short-tokens")
+	wsID := ws.Workspace().ID
+
+	seedSearchPage(t, s, wsID, "Cpp Notes", "templates and RAII in modern c++")
+	seedSearchPage(t, s, wsID, "Chart Board", "quarterly totals across regions")
+
+	pages, err := s.ListPages(PageFilter{Query: "c++"})
+	if err != nil {
+		t.Fatalf("search c++: %v", err)
+	}
+	if len(pages) != 1 || pages[0].Slug != "cpp-notes" {
+		t.Fatalf("search c++ returned %+v, want only the page that says c++", pages)
+	}
+
+	// A longer word still matches by prefix, so compound words stay findable.
+	pages, err = s.ListPages(PageFilter{Query: "quarter"})
+	if err != nil {
+		t.Fatalf("search quarter: %v", err)
+	}
+	if len(pages) != 1 || pages[0].Slug != "chart-board" {
+		t.Fatalf("search quarter returned %+v, want the quarterly page", pages)
+	}
+}

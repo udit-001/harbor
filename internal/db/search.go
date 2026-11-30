@@ -47,16 +47,22 @@ func searchTokens(query string) []string {
 }
 
 // ftsMatch renders words as an FTS5 MATCH expression: each word a quoted string
-// literal with a prefix star, juxtaposed so every word must match. A quoted
-// literal is inert — no character inside it is read as FTS5 syntax — and the
-// words carry no quote of their own, so the expression cannot be broken.
+// literal, juxtaposed so every word must match. A quoted literal is inert — no
+// character inside it is read as FTS5 syntax — and the words carry no quote of
+// their own, so the expression cannot be broken.
 //
-// Prefix matching is what makes the first word of a compound findable: a search
-// for "quarter" still reaches "quarterly".
+// A word of two runes or more also matches as a prefix, which is what makes the
+// first word of a compound findable: "quarter" reaches "quarterly". A one-rune
+// word matches exactly, because a prefix star on a single letter finds every
+// word that starts with it: "c++" tokenizes to "c", and "c"* also matched "chart".
 func ftsMatch(tokens []string) string {
 	quoted := make([]string, 0, len(tokens))
 	for _, tok := range tokens {
-		quoted = append(quoted, `"`+tok+`"*`)
+		part := `"` + tok + `"`
+		if len([]rune(tok)) > 1 {
+			part += "*" // outside the quotes: a prefix, not the word "quarter*"
+		}
+		quoted = append(quoted, part)
 	}
 	return strings.Join(quoted, " ")
 }
