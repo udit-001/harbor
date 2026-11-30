@@ -19,18 +19,22 @@ import (
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/extract"
 	"github.com/udit-001/harbor/internal/render"
+	"github.com/udit-001/harbor/internal/urls"
 	"github.com/udit-001/harbor/internal/web"
 )
 
 const ReadyPath = "/api/ready"
 const ReadyPIDHeader = "X-Harbor-Pid"
 
-// NewMux builds the HTTP mux for the Harbor server: CSS serving, JSON API,
+// NewMux builds the HTTP handler for the Harbor server: CSS serving, JSON API,
 // page handlers. This is the testable internal seam — tests construct the mux
 // and drive routes through httptest.NewRecorder without booting a real server.
 //
+// The route table is wrapped in guard, so every route — including one added
+// later — answers only requests that came from the dashboard's own origin.
+//
 // devCSS serves CSS from disk (no embed, no-cache) for `harbor dev`.
-func NewMux(store *db.Store, dataDir string, devCSS bool) *http.ServeMux {
+func NewMux(store *db.Store, dataDir string, devCSS bool) http.Handler {
 	mux := http.NewServeMux()
 	broker := NewBroker()
 
@@ -162,7 +166,7 @@ func NewMux(store *db.Store, dataDir string, devCSS bool) *http.ServeMux {
 	mux.HandleFunc("GET /api/events", handleSSE(broker))
 	mux.HandleFunc("POST /api/notify", handleNotify(broker))
 
-	return mux
+	return guard(mux)
 }
 
 // dateShort returns the YYYY-MM-DD prefix of a timestamp.
@@ -867,8 +871,10 @@ func handleSSE(b *Broker) http.HandlerFunc {
 // handleNotify accepts a JSON payload from the CLI and broadcasts it to
 // dashboard clients. For topic-scoped events ("changed", "page-changed"),
 // it broadcasts to the named topic's subscribers. For "navigate" events
-// (agent-driven URL navigation), it broadcasts to all subscribers
-// regardless of topic. Returns JSON with the delivered subscriber count.
+// (agent-driven URL navigation), the url must be a dashboard path — checked
+// here, before the broadcast, because every open tab will follow it — and the
+// event goes to all subscribers regardless of topic. Returns JSON with the
+// delivered subscriber count.
 func handleNotify(b *Broker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -896,6 +902,12 @@ func handleNotify(b *Broker) http.HandlerFunc {
 		}
 		var delivered int
 		if body.Type == "navigate" {
+			target, ok := urls.DashboardPath(body.URL)
+			if !ok {
+				jsonError(w, "url must be a path on the dashboard", http.StatusBadRequest)
+				return
+			}
+			ev.URL = target
 			delivered = b.BroadcastAll(ev)
 		} else {
 			if body.Topic == "" {

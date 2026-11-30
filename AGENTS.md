@@ -17,7 +17,11 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `cmd/harbor/` — the `main` package (module root has none). Install via
   `go install github.com/udit-001/harbor/cmd/harbor@latest`.
 - `internal/cli/` — Cobra commands, one file each.
-- `internal/server/` — `NewMux(store, dataDir, devCSS)` HTTP mux (the testable seam).
+- `internal/server/` — `NewMux(store, dataDir, devCSS)` HTTP handler (the testable
+  seam). It returns the route table wrapped in `guard`, which refuses a request
+  whose Host is not loopback (DNS rebinding) or whose Origin / Sec-Fetch-Site is
+  not the dashboard's own (cross-site writes). The wrapper sits outside the
+  routes, so a route added later is guarded without a second check.
 - `internal/render/` — all HTML output.
 - `internal/db/` — SQLite via sqlx; `internal/migrate/` is goose-managed `*.sql`.
   `Store.Tx` hands a store bound to one transaction; grouped writes go through it.
@@ -39,7 +43,9 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream
-  re-derives a file kind from its extension.
+  re-derives a file kind from its extension. `urls` owns the **URL policy** —
+  `DashboardPath` for navigate events, `LinkHref` for markdown links, one scheme
+  allowlist behind both, so a `javascript:` destination never reaches a browser.
 
 ## Artifacts
 

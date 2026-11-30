@@ -21,7 +21,7 @@ Open the URL printed by `harbor start`. If this library's server is already runn
 
 **Install:** Open the Library in Chrome and use the browser's **Install Harbor** option. Keep the same host and port: the installed app belongs to that browser origin. Harbor defaults to port `9090` and uses a fixed port rather than picking another one when it is busy. Set it with `harbor config set port <port>` or override it for a start with `--port`. The app still needs `harbor start`; if it opens to the stopped screen, it reloads when Harbor returns at the same URL.
 
-**Navigate:** `harbor nav /page/<slug>` sends an event to the open dashboard. Exit `1` means Harbor is not running or could not be reached; exit `2` means there were no subscribers. For Library search, press `/` to focus the search box.
+**Navigate:** `harbor nav /page/<slug>` sends an event to the open dashboard. The URL must be a path on the dashboard; anything else is refused before it reaches a tab. Exit `1` means Harbor is not running, could not be reached, or refused the path; exit `2` means there were no subscribers. For Library search, press `/` to focus the search box.
 
 ## Resolve or repair a workspace
 

@@ -190,7 +190,7 @@ func TestNotifyNavigateBroadcastsToAll(t *testing.T) {
 
 	handler := handleNotify(b)
 	body := `{"type":"navigate","url":"/workspace/alpha/lesson/1"}`
-	req := httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(body))
+	req := newRequest(http.MethodPost, "/api/notify", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -229,7 +229,7 @@ func TestNotifyBroadcastsToBroker(t *testing.T) {
 
 	handler := handleNotify(b)
 	body := `{"topic":"workspace:alpha","type":"page-changed","pageType":"lesson","seq":3}`
-	req := httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(body))
+	req := newRequest(http.MethodPost, "/api/notify", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -275,7 +275,7 @@ func TestNotifyRejectsMissingFields(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/api/notify", strings.NewReader(tc.body))
+			req := newRequest(http.MethodPost, "/api/notify", strings.NewReader(tc.body))
 			rec := httptest.NewRecorder()
 			handler.ServeHTTP(rec, req)
 			if rec.Code != http.StatusBadRequest {
@@ -290,7 +290,7 @@ func TestNotifyToNoSubscribersIsFast(t *testing.T) {
 	handler := handleNotify(b)
 
 	start := time.Now()
-	req := httptest.NewRequest(http.MethodPost, "/api/notify",
+	req := newRequest(http.MethodPost, "/api/notify",
 		strings.NewReader(`{"topic":"workspace:ghost","type":"changed"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
@@ -319,7 +319,7 @@ func TestSSEMissingTopicReturns400(t *testing.T) {
 	b := NewBroker()
 	handler := handleSSE(b)
 
-	req := httptest.NewRequest(http.MethodGet, "/api/events", nil)
+	req := newRequest(http.MethodGet, "/api/events", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -339,7 +339,7 @@ func TestSSEDeliversBroadcast(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	req := httptest.NewRequest(http.MethodGet, "/api/events?topic=workspace:alpha", nil)
+	req := newRequest(http.MethodGet, "/api/events?topic=workspace:alpha", nil)
 	req = req.WithContext(ctx)
 	rec := httptest.NewRecorder()
 
@@ -397,7 +397,7 @@ func TestSSEUnsubscribesOnDisconnect(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 
-	req := httptest.NewRequest(http.MethodGet, "/api/events?topic=workspace:alpha", nil)
+	req := newRequest(http.MethodGet, "/api/events?topic=workspace:alpha", nil)
 	req = req.WithContext(ctx)
 	rec := httptest.NewRecorder()
 
@@ -419,5 +419,38 @@ func TestSSEUnsubscribesOnDisconnect(t *testing.T) {
 
 	if n := b.subscriberCount("workspace:alpha"); n != 0 {
 		t.Fatalf("after disconnect, subscriber count = %d, want 0 (leak)", n)
+	}
+}
+
+// A "navigate" event moves a tab the user already has open on Harbor, so the
+// URL is a dashboard path or the event never leaves the server. Without this a
+// posted "javascript:" URL runs in every open tab's origin.
+func TestNotifyRejectsNonDashboardURL(t *testing.T) {
+	b := NewBroker()
+	ch, unsub := b.Subscribe("home")
+	defer unsub()
+	handler := handleNotify(b)
+
+	for _, target := range []string{
+		"javascript:alert(document.cookie)",
+		"JavaScript:alert(1)",
+		"https://attacker.example/",
+		"//attacker.example/",
+		"",
+	} {
+		req := newRequest(http.MethodPost, "/api/notify",
+			strings.NewReader(`{"type":"navigate","url":"`+target+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("url %q: got %d, want 400. body: %s", target, rec.Code, rec.Body.String())
+		}
+	}
+
+	select {
+	case ev := <-ch:
+		t.Fatalf("a refused navigate reached a subscriber: %+v", ev)
+	default:
 	}
 }

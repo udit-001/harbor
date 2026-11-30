@@ -12,7 +12,8 @@ import (
 // ("lesson", "ref", "glossary", "mission", "notes", "resources",
 // "record"); Seq and Slug identify the specific entity when applicable
 // (lesson by seq, ref by slug). For "navigate", URL carries the
-// dashboard path the browser should navigate to.
+// dashboard path the browser should navigate to — the notify handler refuses
+// anything that is not one before it broadcasts.
 type Event struct {
 	Type     string `json:"type"`
 	PageType string `json:"pageType,omitempty"`

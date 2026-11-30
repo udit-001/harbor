@@ -48,6 +48,15 @@ delivered to zero subscribers and the command exits with code 2.`,
 		defer resp.Body.Close()
 
 		respBody, _ := io.ReadAll(resp.Body)
+		if resp.StatusCode != http.StatusOK {
+			var refused struct {
+				Error string `json:"error"`
+			}
+			_ = json.Unmarshal(respBody, &refused)
+			fmt.Fprintf(os.Stderr, "The dashboard refused %q: %s\n", url, refused.Error)
+			fmt.Fprintln(os.Stderr, "  harbor nav takes a path on the dashboard, e.g. /page/my-page")
+			os.Exit(1)
+		}
 		var result struct {
 			Delivered int `json:"delivered"`
 		}
