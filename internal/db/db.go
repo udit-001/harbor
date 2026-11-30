@@ -30,11 +30,23 @@ import (
 // connection is still a bug to find and fix.
 const maxOpenConns = 4
 
-// Store wraps the SQLite database. The *sqlx.DB handle is private so that
-// callers cannot bypass the typed query methods with raw SQL — the workspace
-// scoping from WorkspaceStore stays enforced (LEARN-12).
+// querier is the slice of database/sqlx the Store's methods use. Both
+// *sqlx.DB (the pool) and *sqlx.Tx (a transaction) satisfy it, so one set of
+// typed query methods serves a Store bound to either — no parallel tx API.
+type querier interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	Get(dest any, query string, args ...any) error
+	Query(query string, args ...any) (*sql.Rows, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// Store wraps the SQLite database. The handle is private so that callers
+// cannot bypass the typed query methods with raw SQL — the workspace scoping
+// from WorkspaceStore stays enforced (LEARN-12). A Store returned by Tx is
+// bound to that transaction and issues every query through it.
 type Store struct {
-	db *sqlx.DB
+	db   querier  // the pool, or the transaction a Tx-bound Store lives in
+	pool *sqlx.DB // nil on a Tx-bound Store
 }
 
 // nowTimestamp returns the current UTC time as an RFC3339Nano string.
@@ -46,7 +58,36 @@ func nowTimestamp() string {
 
 // SQL exposes the underlying *sql.DB for migration tooling (goose). It is
 // intentionally narrow: only the migrate package needs the raw handle.
-func (s *Store) SQL() *sql.DB { return s.db.DB }
+func (s *Store) SQL() *sql.DB {
+	if s.pool == nil {
+		return nil
+	}
+	return s.pool.DB
+}
+
+// Tx runs fn inside one database transaction, handing it a Store that issues
+// every query through it. All of fn's writes — row, tags, index — commit
+// together or not at all: returning an error rolls the whole set back, so a
+// failed write never leaves a half-written page. A Tx-bound Store joins the
+// outer transaction rather than opening a second one, so nested helpers are
+// safe.
+func (s *Store) Tx(fn func(*Store) error) error {
+	if s.pool == nil {
+		return fn(s) // already inside a transaction: join it
+	}
+	tx, err := s.pool.Beginx()
+	if err != nil {
+		return fmt.Errorf("begin transaction: %w", err)
+	}
+	if err := fn(&Store{db: tx}); err != nil {
+		_ = tx.Rollback()
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit transaction: %w", err)
+	}
+	return nil
+}
 
 // Open opens (or creates) the SQLite database and runs migrations.
 func Open(path string) (*Store, error) {
@@ -82,7 +123,7 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("run migrations: %w", err)
 	}
 
-	store := &Store{db: db}
+	store := &Store{db: db, pool: db}
 
 	return store, nil
 }
@@ -121,7 +162,10 @@ func OpenRaw(path string) (*sql.DB, error) {
 }
 
 func (s *Store) Close() error {
-	return s.db.Close()
+	if s.pool == nil {
+		return nil // Tx-bound Store: the pool owns the handle, not this view of it
+	}
+	return s.pool.Close()
 }
 
 var _ sql.DB

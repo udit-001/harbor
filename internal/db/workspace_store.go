@@ -1,10 +1,6 @@
 package db
 
-import (
-	"fmt"
-
-	"github.com/jmoiron/sqlx"
-)
+import "fmt"
 
 // WorkspaceStore is a scoped view over the database bound to a single workspace.
 // Created via Store.Workspace(name) — the workspace is resolved once at the
@@ -23,9 +19,6 @@ func (w *WorkspaceStore) Workspace() Workspace { return w.ws }
 
 // Layout returns the on-disk layout for this workspace.
 func (w *WorkspaceStore) Layout() Layout { return NewLayout(w.ws.Path) }
-
-// db returns the underlying *sqlx.DB for direct query access.
-func (w *WorkspaceStore) db() *sqlx.DB { return w.store.db }
 
 // UpdateTopic updates the topic field for this workspace.
 func (w *WorkspaceStore) UpdateTopic(topic string) error {

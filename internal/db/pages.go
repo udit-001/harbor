@@ -1,11 +1,21 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
-	"github.com/udit-001/harbor/internal/extract"
 	"sort"
 	"strings"
+
+	"github.com/udit-001/harbor/internal/extract"
 )
+
+// isUniqueViolation reports whether err is a UNIQUE-constraint failure on the
+// named column set. The modernc.org/sqlite driver reports it as a message, so
+// the message is the contract here.
+func isUniqueViolation(err error, columns string) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed: "+columns)
+}
 
 // Pages domain. Pages are the atomic artifact in harbor — workspace-scoped
 // standalone HTML pages. The page store lives on the
@@ -66,10 +76,25 @@ type PageFilter struct {
 	TagName       string // "" = all
 }
 
+// SlugTakenError reports that a page's slug is already in use. Slugs are
+// globally unique across workspaces (the slug is the find-then-update handle,
+// and there is no --slug flag to disambiguate), so a title that slugifies onto
+// an existing page is a conflict, not a second page. It carries the page that
+// owns the slug so the caller can name it in the fix.
+type SlugTakenError struct {
+	Slug string
+	Page Page
+}
+
+func (e *SlugTakenError) Error() string {
+	return fmt.Sprintf("page %q already exists (workspace_id %d)", e.Slug, e.Page.WorkspaceID)
+}
+
 // CreatePage creates a new page. The workspace and status are validated; title
 // is required and drives the stable slug (derived once via Slugify). The listed
 // tag names are attached; each must already exist as a Tag (create-first rule).
-// Returns the created page by slug.
+// Returns the created page by slug. Call it inside Store.Tx to make the row,
+// the tags, and the returned read one atomic write.
 func (s *Store) CreatePage(workspaceID int64, title, description, context, status, format, originPath, bodyText string, tagNames []string) (Page, error) {
 	slug := Slugify(title)
 	if slug == "" {
@@ -84,12 +109,28 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 		return Page{}, ferr
 	}
 
+	// Slugs are unique across all workspaces. Check before inserting so the
+	// caller gets a conflict it can explain; the INSERT's own UNIQUE constraint
+	// stays the authority when two processes race past this check.
+	existing, gerr := s.PageBySlug(slug)
+	switch {
+	case gerr == nil:
+		return Page{}, &SlugTakenError{Slug: slug, Page: existing}
+	case !errors.Is(gerr, sql.ErrNoRows):
+		return Page{}, gerr
+	}
+
 	res, err := s.db.Exec(
 		`INSERT INTO pages (slug, workspace_id, title, description, context, status, format, origin_path, body_text)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		slug, workspaceID, title, description, context, status, format, originPath, bodyText,
 	)
 	if err != nil {
+		if isUniqueViolation(err, "pages.slug") {
+			if existing, gerr := s.PageBySlug(slug); gerr == nil {
+				return Page{}, &SlugTakenError{Slug: slug, Page: existing}
+			}
+		}
 		return Page{}, fmt.Errorf("insert page: %w", err)
 	}
 	id, err := res.LastInsertId()

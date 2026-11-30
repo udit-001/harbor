@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -130,5 +131,56 @@ func TestBaselineMigratesHarborSchema(t *testing.T) {
 	}
 	if fkOn != 1 {
 		t.Errorf("foreign_keys = %d, want 1", fkOn)
+	}
+}
+
+// Tx makes the row and its tags one write: a failure after the row insert
+// takes the row back out, so a half-written page never survives.
+func TestTxRollsBackEveryWriteInTheBlock(t *testing.T) {
+	store := newTestStore(t)
+	ws := seedWorkspace(t, store, "tx-ws")
+
+	err := store.Tx(func(tx *Store) error {
+		if _, err := tx.CreatePage(ws.Workspace().ID, "rolled back", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
+			return err
+		}
+		if _, err := tx.CreatePage(ws.Workspace().ID, "second insert", "", "", "", "html", "/src/b.html", "body", nil); err != nil {
+			return err
+		}
+		return errors.New("abort the block")
+	})
+	if err == nil {
+		t.Fatal("Tx swallowed the block's error")
+	}
+	for _, slug := range []string{"rolled-back", "second-insert"} {
+		if _, gerr := store.PageBySlug(slug); gerr == nil {
+			t.Fatalf("page %q survived a rolled-back transaction", slug)
+		}
+	}
+}
+
+// A Tx-bound Store joins its outer transaction instead of opening a second one,
+// so helpers that call Tx are safe to compose.
+func TestTxJoinsAnOuterTransaction(t *testing.T) {
+	store := newTestStore(t)
+	ws := seedWorkspace(t, store, "tx-ws")
+
+	err := store.Tx(func(tx *Store) error {
+		if _, err := tx.CreatePage(ws.Workspace().ID, "outer page", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
+			return err
+		}
+		if err := tx.Tx(func(inner *Store) error {
+			_, err := inner.CreatePage(ws.Workspace().ID, "inner page", "", "", "", "html", "/src/b.html", "body", nil)
+			return err
+		}); err != nil {
+			return err
+		}
+		return errors.New("abort")
+	})
+	if err == nil {
+		t.Fatal("Tx swallowed the block's error")
+	}
+	if _, err := store.PageBySlug("inner-page"); err == nil {
+		t.Fatal("a nested Tx committed a page the outer transaction rolled back")
 	}
 }
