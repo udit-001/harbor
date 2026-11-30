@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,10 +11,13 @@ import (
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/extract"
+	"github.com/udit-001/harbor/internal/pages"
 )
 
 // Managed-store layout and the stage→commit invariant live in
-// internal/artifacts — one seam for every writer of the served copy.
+// internal/artifacts. The order those file steps run in, against the database,
+// lives in internal/pages — the one module both `page add` and `page update`
+// write through.
 
 var pageCmd = &cobra.Command{
 	Use:   "page",
@@ -32,6 +36,19 @@ Example:
   harbor page add dashboard.html --workspace income-tracker \
       --tag finance --description "monthly totals chart" \
       --context "built from /api/reports; prototype v2"`,
+}
+
+// pageWriteError turns a page-write failure into the operator's next command.
+// The common one is a slug clash: a title's slug is unique across every
+// workspace, so reusing a title conflicts with a page that already exists
+// rather than importing a second one.
+func pageWriteError(err error) error {
+	var taken *db.SlugTakenError
+	if errors.As(err, &taken) {
+		return fmt.Errorf("page %q already exists — a title's slug is unique across all workspaces\n  update it:  harbor page update %s --file <path>\n  or import with a different --title",
+			taken.Slug, taken.Slug)
+	}
+	return err
 }
 
 var pageAddCmd = &cobra.Command{
@@ -67,10 +84,6 @@ Examples:
 		if title == "" {
 			title = strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
 		}
-		slug := db.Slugify(title)
-		if slug == "" {
-			return fmt.Errorf("page title must produce a slug (got %q)", title)
-		}
 
 		formatFlag, _ := cmd.Flags().GetString("format")
 		format := extract.ArtifactFormat(source, formatFlag)
@@ -83,16 +96,6 @@ Examples:
 			return formatError("failed to read source file", err)
 		}
 
-		staged, serr := artifacts.Stage(resolveDataDir(), workspaceName, slug, format, data)
-		if serr != nil {
-			return serr
-		}
-		defer os.Remove(staged)
-		if err := artifacts.Commit(resolveDataDir(), workspaceName, slug, format, staged); err != nil {
-			return err
-		}
-		managedPath := artifacts.Path(resolveDataDir(), workspaceName, slug, format)
-
 		description, _ := cmd.Flags().GetString("description")
 		context, _ := cmd.Flags().GetString("context")
 		var tags []string
@@ -100,11 +103,21 @@ Examples:
 			tags, _ = cmd.Flags().GetStringArray("tag")
 		}
 
-		page, err := s.CreatePage(wsRow.ID, title, description, context, "", format, source, extract.ArtifactBodyText(source, format, data), tags)
+		page, err := pages.NewWriter(s, resolveDataDir()).Create(pages.Create{
+			Workspace:   wsRow,
+			Title:       title,
+			Description: description,
+			Context:     context,
+			Source:      source,
+			Format:      format,
+			Data:        data,
+			Tags:        tags,
+		})
 		if err != nil {
-			return formatError("failed to create page", err)
+			return pageWriteError(err)
 		}
 		notifyPage(workspaceName, page.Slug)
+		managedPath := artifacts.Path(resolveDataDir(), workspaceName, page.Slug, page.Format)
 
 		if jsonEnabled(cmd) {
 			return printPageJSON(s, page)
@@ -249,13 +262,10 @@ Examples:
 			return formatError("failed to resolve page workspace", err)
 		}
 
-		// Content push: --file replaces the managed file and re-indexes its body
-		// text in one step — the one command that makes an edit reach the human.
-		// The new content is staged beside the managed path, then renamed into
-		// place only after the DB update commits below, so a failed update can
-		// never leave the served page ahead of the index (view/search disagreeing).
-		var staged string
-		var bodyText *string
+		// Content is the one thing that makes an edit reach the human; the
+		// writer stages it, indexes it, and publishes it last. The module owns
+		// the format check: a replacement must match the page's format.
+		var content *pages.Content
 		if filePath != "" {
 			data, rerr := os.ReadFile(filePath)
 			if rerr != nil {
@@ -265,31 +275,20 @@ Examples:
 				return fmt.Errorf("--file %q is empty or blank — refusing to blank the page", filePath)
 			}
 			format := extract.ArtifactFormat(filePath, "")
-			if format == "" {
-				return fmt.Errorf("cannot determine format of --file %q; use a file with a recognized extension for the page's %q format", filePath, page.Format)
-			}
-			if format != page.Format {
-				return fmt.Errorf("--file %q has format %q, but page %q uses %q; provide a replacement in the same format", filePath, format, slug, page.Format)
-			}
-			var serr error
-			staged, serr = artifacts.Stage(resolveDataDir(), ws.Name, slug, page.Format, data)
-			if serr != nil {
-				return serr
-			}
-			defer os.Remove(staged)
-			bt := extract.ArtifactBodyText(filePath, page.Format, data)
-			bodyText = &bt
+			content = &pages.Content{Source: filePath, Format: format, Data: data}
 		}
 
-		updated, err := s.UpdatePage(slug, title, description, context, status, nil, nil, bodyText, tags)
+		updated, err := pages.NewWriter(s, resolveDataDir()).Update(pages.Update{
+			Slug:        slug,
+			Title:       title,
+			Description: description,
+			Context:     context,
+			Status:      status,
+			Tags:        tags,
+			Content:     content,
+		})
 		if err != nil {
-			return formatError("failed to update page", err)
-		}
-
-		if staged != "" {
-			if err := artifacts.Commit(resolveDataDir(), ws.Name, slug, page.Format, staged); err != nil {
-				return err
-			}
+			return pageWriteError(err)
 		}
 		notifyPage(ws.Name, updated.Slug)
 

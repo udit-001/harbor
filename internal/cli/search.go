@@ -1,13 +1,13 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"os"
+	"io/fs"
 
 	"github.com/spf13/cobra"
-	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
-	"github.com/udit-001/harbor/internal/extract"
+	"github.com/udit-001/harbor/internal/pages"
 )
 
 var searchCmd = &cobra.Command{
@@ -97,31 +97,21 @@ func runRebuildIndex(cmd *cobra.Command, s *db.Store) error {
 		BodyChars int    `json:"bodyChars,omitempty"`
 	}
 	results := make([]result, 0, len(needs))
+	writer := pages.NewWriter(s, resolveDataDir())
 	for _, p := range needs {
 		r := result{Slug: p.Slug}
-		ws, err := s.GetWorkspace(p.WorkspaceID)
+		chars, err := writer.Reindex(p.Slug)
 		if err != nil {
-			r.Reason = "no workspace"
-			skipped++
-			results = append(results, r)
-			continue
-		}
-		data, err := os.ReadFile(artifacts.Path(resolveDataDir(), ws.Name, p.Slug, p.Format))
-		if err != nil {
-			r.Reason = "no managed file"
-			skipped++
-			results = append(results, r)
-			continue
-		}
-		bt := extract.FromHTML(string(data))
-		if _, err := s.UpdatePage(p.Slug, nil, nil, nil, nil, nil, nil, &bt, nil); err != nil {
-			r.Reason = "update failed"
+			r.Reason = "reindex failed"
+			if errors.Is(err, fs.ErrNotExist) {
+				r.Reason = "no managed file"
+			}
 			skipped++
 			results = append(results, r)
 			continue
 		}
 		r.Indexed = true
-		r.BodyChars = len(bt)
+		r.BodyChars = chars
 		indexed++
 		results = append(results, r)
 	}
