@@ -20,6 +20,11 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/server/` — `NewMux(store, dataDir, devCSS)` HTTP mux (the testable seam).
 - `internal/render/` — all HTML output.
 - `internal/db/` — SQLite via sqlx; `internal/migrate/` is goose-managed `*.sql`.
+  `Store.Tx` hands a store bound to one transaction; grouped writes go through it.
+- `internal/pages/` — the **page write**. `Create`, `Update`, and `Reindex` are the
+  only ways to write a page: they extract, stage, commit row plus tags in one
+  transaction, then rename the file into place last. Don't stage or commit a page
+  file from a caller.
 - `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream

@@ -11,17 +11,15 @@ import (
 //	<dataDir>/store/<workspace>/<slug>.<format>
 //
 // One directory per workspace, one file per page — the stored file IS the
-// artifact; everything else (DB rows, FTS index) is derived. This module is
-// the single seam for that layout and for its write invariant:
+// artifact; everything else (DB rows, FTS index) is derived. This module is the
+// single seam for that layout:
 //
-//	Stage writes to a temp file beside the final path (same filesystem, so the
-//	later rename is atomic), the caller updates the database, and only then
-//	does Commit flip the file into place. A crash between the two can never
-//	leave the served content ahead of the index — view and search can't
-//	disagree.
+//	Stage writes a temp file beside the final path (same filesystem, so the
+//	later rename is atomic) and Commit flips it into place. Ordering those two
+//	against the database belongs to internal/pages, which commits the row first
+//	and the file last.
 //
-// Both writers (the CLI today, server-side endpoints when they exist) go
-// through here; nothing else may compose store paths by hand.
+// Nothing else may compose store paths by hand.
 
 // FileName is the managed-store name for an artifact: <slug>.<format>.
 func FileName(slug, format string) string {
@@ -68,8 +66,8 @@ func Stage(dataDir, workspaceName, slug, format string, data []byte) (string, er
 	return tmpPath, nil
 }
 
-// Commit atomically renames a staged temp file into place. Call only after
-// the database write has committed — see the invariant above.
+// Commit atomically renames a staged temp file into place. Call only after the
+// database write has committed, see the order in internal/pages.
 func Commit(dataDir, workspaceName, slug, format, tmpPath string) error {
 	if err := os.Rename(tmpPath, Path(dataDir, workspaceName, slug, format)); err != nil {
 		return fmt.Errorf("commit artifact: %w", err)
