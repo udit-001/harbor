@@ -15,10 +15,10 @@ func TestUnbindRestoresCurrentWorkspace(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("boundws", "boundws", "", filepath.Join(home, "b1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "boundws", "boundws", "", filepath.Join(home, "b1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateWorkspace("other", "other", "", filepath.Join(home, "b2")); err != nil {
+	if _, err := createTestWorkspace(t, store, "other", "other", "", filepath.Join(home, "b2")); err != nil {
 		t.Fatal(err)
 	}
 	cwd, _ := os.Getwd()
@@ -60,7 +60,7 @@ func TestUnbindRefusesParentBinding(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -99,7 +99,7 @@ func TestUnbindIsIdempotent(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -126,7 +126,7 @@ func TestBindingsListsMappings(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "alpha", "alpha", "", filepath.Join(home, "a1")); err != nil {
 		t.Fatal(err)
 	}
 	root := t.TempDir()
@@ -151,6 +151,7 @@ func TestBindingsListsMappings(t *testing.T) {
 func TestWorkspaceCreateReportsBinding(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("HARBOR_DATA_DIR", filepath.Join(home, "data"))
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 

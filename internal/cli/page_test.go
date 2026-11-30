@@ -28,6 +28,9 @@ func runWithStoreErr(t *testing.T, args []string, store *db.Store) (string, erro
 		cmd.SetContext(context.WithValue(cmd.Context(), ctxStore{}, store))
 		return nil
 	}
+	// The test owns the store's lifetime; leaving the root hook in place would
+	// close it mid-test and poison later assertions.
+	root.PersistentPostRunE = nil
 	ctx := context.WithValue(context.Background(), ctxStore{}, store)
 
 	orig := os.Stdout
@@ -63,7 +66,7 @@ func TestPageAddImportRoundTrip(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 	_ = runWithStore(t, []string{"tag", "create", "finance", "--description", "money"}, store)
@@ -119,7 +122,7 @@ func TestSearchCommandAndRebuild(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -170,7 +173,7 @@ func TestPageUpdateRejectsMismatchedFile(t *testing.T) {
 	t.Setenv("HARBOR_DATA_DIR", dir)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
-	if _, err := store.CreateWorkspace("ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
 		t.Fatal(err)
 	}
 	pdf := filepath.Join("..", "extract", "testdata", "sample.pdf")
@@ -202,7 +205,7 @@ func TestPageAddIndexesExplicitFormat(t *testing.T) {
 	t.Setenv("HARBOR_DATA_DIR", dir)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
-	if _, err := store.CreateWorkspace("ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
 		t.Fatal(err)
 	}
 	src := filepath.Join(dir, "extensionless")
@@ -222,7 +225,7 @@ func TestPageUpdateFileReplacesContent(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -280,7 +283,7 @@ func TestPageUpdateFileAloneIsValid(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -301,7 +304,7 @@ func TestPageUpdateFileMissingPathErrors(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 	src := writeBodyFile(t, "<html><body><p>content</p></body></html>")
@@ -324,7 +327,7 @@ func TestPageUpdateFileEmptyErrors(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 	src := writeBodyFile(t, "<html><body><p>content</p></body></html>")
@@ -350,7 +353,7 @@ func TestPageUpdateMetadataOnlyKeepsBodyText(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -376,7 +379,7 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}
 
@@ -424,7 +427,7 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 	for _, name := range []string{"ws-a", "ws-b"} {
-		if _, err := store.CreateWorkspace(name, name, "", filepath.Join(home, name)); err != nil {
+		if _, err := createTestWorkspace(t, store, name, name, "", filepath.Join(home, name)); err != nil {
 			t.Fatalf("seed workspace: %v", err)
 		}
 	}

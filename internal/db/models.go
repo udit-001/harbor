@@ -7,7 +7,10 @@ type Workspace struct {
 	Topic       string `db:"topic" json:"topic"`
 	Description string `db:"description" json:"description"`
 	Path        string `db:"path" json:"path"` // absolute path to workspace dir
-	CreatedAt   string `db:"created_at" json:"createdAt"`
+	// CreatedByHarbor records who made the folder. Harbor removes only the
+	// folders it created, so an adopted project folder (--dir) survives delete.
+	CreatedByHarbor bool   `db:"created_by_harbor" json:"createdByHarbor"`
+	CreatedAt       string `db:"created_at" json:"createdAt"`
 }
 
 // PageStatus is the set of valid page statuses. It describes the page's

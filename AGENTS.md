@@ -25,6 +25,12 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   only ways to write a page: they extract, stage, commit row plus tags in one
   transaction, then rename the file into place last. Don't stage or commit a page
   file from a caller.
+- `internal/workspaces/` — the **workspace lifecycle**. `Create` and `Delete` are the
+  only ways to make or remove a workspace folder: they resolve the absolute path,
+  record whether Harbor created the folder (`workspaces.created_by_harbor`), and
+  tear down only what that record says is Harbor's. Never `os.RemoveAll` a path a
+  caller supplied; `db.AddWorkspace` inserts a row for tests and does no
+  filesystem work.
 - `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream

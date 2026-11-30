@@ -1,16 +1,12 @@
 package db
 
-import (
-	"fmt"
-	"os"
-	"path/filepath"
-)
+import "fmt"
 
-const wsColumns = `id, name, topic, description, path, created_at`
+const wsColumns = `id, name, topic, description, path, created_by_harbor, created_at`
 
 func scanWorkspace(row interface{ Scan(...any) error }) (Workspace, error) {
 	var w Workspace
-	err := row.Scan(&w.ID, &w.Name, &w.Topic, &w.Description, &w.Path, &w.CreatedAt)
+	err := row.Scan(&w.ID, &w.Name, &w.Topic, &w.Description, &w.Path, &w.CreatedByHarbor, &w.CreatedAt)
 	return w, err
 }
 
@@ -40,16 +36,15 @@ func (s *Store) GetWorkspaceByName(name string) (Workspace, error) {
 	return scanWorkspace(row)
 }
 
-// AddWorkspace creates a new workspace row only. It does not create the
-// on-disk directory or seed templates — for that use CreateWorkspace, which
-// owns the full row ⇔ dir tree invariant. Tests use AddWorkspace to set up a
-// row without the filesystem; production code uses CreateWorkspace.
+// AddWorkspace inserts a workspace row. It touches no filesystem: the folder,
+// its seed assets, and the ownership record belong to internal/workspaces,
+// which is the only code that creates or removes a workspace directory.
 func (s *Store) AddWorkspace(w Workspace) (Workspace, error) {
 	now := nowTimestamp()
 	result, err := s.db.Exec(
-		`INSERT INTO workspaces (name, topic, description, path, created_at)
-		 VALUES (?, ?, ?, ?, ?)`,
-		w.Name, w.Topic, w.Description, w.Path, now,
+		`INSERT INTO workspaces (name, topic, description, path, created_by_harbor, created_at)
+		 VALUES (?, ?, ?, ?, ?, ?)`,
+		w.Name, w.Topic, w.Description, w.Path, w.CreatedByHarbor, now,
 	)
 	if err != nil {
 		return Workspace{}, fmt.Errorf("add workspace: %w", err)
@@ -58,62 +53,6 @@ func (s *Store) AddWorkspace(w Workspace) (Workspace, error) {
 	w.ID = id
 	w.CreatedAt = now
 	return w, nil
-}
-
-// CreateWorkspace owns the full workspace lifecycle: it creates the directory
-// tree (root + subdirs), seeds the default assets (JS/CSS, fonts), and inserts
-// the row. The "row ⇔ dir tree" invariant lives here — a created workspace
-// always has both. wsPath is supplied by the caller (the CLI knows the data
-// dir / --dir override); the store owns the scaffold.
-func (s *Store) CreateWorkspace(name, topic, description, wsPath string) (Workspace, error) {
-	layout := NewLayout(wsPath)
-
-	for _, sub := range layout.Subdirs() {
-		if err := os.MkdirAll(filepath.Join(layout.Root, sub), 0o755); err != nil {
-			return Workspace{}, fmt.Errorf("create %s directory: %w", sub, err)
-		}
-	}
-
-	if err := seedWorkspaceDefaults(layout); err != nil {
-		return Workspace{}, fmt.Errorf("seed workspace: %w", err)
-	}
-
-	w := Workspace{Name: name, Topic: topic, Description: description, Path: wsPath}
-	created, err := s.AddWorkspace(w)
-	if err != nil {
-		// Roll back the directory scaffold on DB failure so a retry
-		// doesn't hit a duplicate-name error against an orphaned dir.
-		_ = os.RemoveAll(wsPath)
-		return Workspace{}, err
-	}
-	return created, nil
-}
-
-// DeleteWorkspaceByName removes a workspace's row, deletes its on-disk
-// directory, and clears the current-workspace setting if it pointed at the
-// deleted one. The inverse of CreateWorkspace — the row ⇔ dir tree invariant
-// is torn down in one place. Confirmation prompting stays with the caller (a
-// UI concern).
-func (s *Store) DeleteWorkspaceByName(name string) error {
-	w, err := s.GetWorkspaceByName(name)
-	if err != nil {
-		return fmt.Errorf("workspace %q not found: %w", name, err)
-	}
-
-	if err := s.DeleteWorkspace(w.ID); err != nil {
-		return fmt.Errorf("delete workspace row: %w", err)
-	}
-
-	if w.Path != "" {
-		if err := os.RemoveAll(w.Path); err != nil {
-			return fmt.Errorf("remove workspace directory: %w", err)
-		}
-	}
-
-	if current, _ := s.CurrentWorkspace(); current == w.Name {
-		_ = s.SetCurrentWorkspace("")
-	}
-	return nil
 }
 
 // UpdateWorkspaceTopic updates the topic field.

@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/workspaces"
 )
 
 // newTestStore opens a fresh temp SQLite database with migrations applied.
@@ -24,6 +25,23 @@ func newTestStore(t *testing.T) (*db.Store, func()) {
 		t.Fatalf("open test db: %v", err)
 	}
 	return store, func() { _ = store.Close() }
+}
+
+// createTestWorkspace makes a workspace through the lifecycle module, the same
+// path the CLI takes, so tests exercise real folder resolution and ownership.
+// The data dir is pinned to a temp folder when the test has not chosen one, so
+// nothing lands in the real harbor data dir.
+func createTestWorkspace(t *testing.T, store *db.Store, name, topic, description, dir string) (db.Workspace, error) {
+	t.Helper()
+	if os.Getenv("HARBOR_DATA_DIR") == "" {
+		t.Setenv("HARBOR_DATA_DIR", t.TempDir())
+	}
+	return workspaces.New(store, resolveDataDir()).Create(workspaces.Create{
+		DisplayName: name,
+		Topic:       topic,
+		Description: description,
+		Dir:         dir,
+	})
 }
 
 // newRootForTest returns the shared root command (with all init()-registered

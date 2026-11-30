@@ -11,7 +11,7 @@ import (
 
 func seedCommentsForCLI(t *testing.T, s *db.Store) {
 	t.Helper()
-	ws, err := s.CreateWorkspace("ws", "ws", "the work", t.TempDir())
+	ws, err := createTestWorkspace(t, s, "ws", "ws", "the work", t.TempDir())
 	if err != nil {
 		t.Fatalf("seed workspace: %v", err)
 	}

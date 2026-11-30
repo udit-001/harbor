@@ -200,14 +200,6 @@ func TestWorkspaceDescriptionRoundTrip(t *testing.T) {
 	if got.Description != "the work" {
 		t.Fatalf("description = %q, want %q", got.Description, "the work")
 	}
-	// CreateWorkspace path persists description too.
-	created, err := s.CreateWorkspace("cw", "cw", "created description", t.TempDir())
-	if err != nil {
-		t.Fatalf("create workspace: %v", err)
-	}
-	if created.Description != "created description" {
-		t.Fatalf("created description = %q", created.Description)
-	}
 }
 
 func TestListPageRowsSingleQueryParity(t *testing.T) {

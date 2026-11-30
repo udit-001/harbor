@@ -17,7 +17,7 @@ func TestPageAddResolvesBoundFolder(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("boundws", "boundws", "", filepath.Join(home, "bws")); err != nil {
+	if _, err := createTestWorkspace(t, store, "boundws", "boundws", "", filepath.Join(home, "bws")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -52,10 +52,10 @@ func TestPageAddFlagBeatsBinding(t *testing.T) {
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
-	if _, err := store.CreateWorkspace("boundws", "boundws", "", filepath.Join(home, "b1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "boundws", "boundws", "", filepath.Join(home, "b1")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.CreateWorkspace("other", "other", "", filepath.Join(home, "o1")); err != nil {
+	if _, err := createTestWorkspace(t, store, "other", "other", "", filepath.Join(home, "o1")); err != nil {
 		t.Fatal(err)
 	}
 	cwd, _ := os.Getwd()

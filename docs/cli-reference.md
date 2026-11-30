@@ -41,9 +41,13 @@ harbor workspace unbind --dir ./experiment          # Remove a specific binding
 harbor workspace use research                       # Set the fallback workspace
 harbor workspace current                            # Show current workspace and governing binding
 harbor workspace rename "Finance Reports" -w finance
-harbor workspace delete <name>                      # Delete workspace and its directory; prompts
+harbor workspace delete <name>                      # Delete the workspace; prompts
 harbor workspace delete <name> --force              # Skip the prompt
 ```
+
+**Ownership:** `create` records whether it made the folder. `delete` removes the row, the managed artifacts under `<data-dir>/store/<name>`, and the folder only when Harbor created it. A `--dir` folder that already existed is used as-is and left on disk with every file in it. `create` stores the folder as an absolute path, so a relative `--dir ./design` stays correct when a later command runs from elsewhere.
+
+**Confirmation:** `delete` prompts unless `--force` is given. `--json` changes the output format only; it does not confirm for you. With no terminal to prompt on (a script, a pipe), `delete` exits `1` and asks for `--force` instead of cancelling silently.
 
 **Moved project:** Bind the new folder, remove the old mapping with `harbor workspace unbind --dir <old-path>`, then run `harbor workspace bindings` from the new folder. `unbind` acts on the exact path, so it won't remove a binding inherited from a parent.
 

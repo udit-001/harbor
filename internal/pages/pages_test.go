@@ -10,6 +10,7 @@ import (
 
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/workspaces"
 )
 
 // newWriter opens a temp store and a temp data dir, the two things a Writer
@@ -29,7 +30,10 @@ func newWriter(t *testing.T) (*Writer, *db.Store, string) {
 
 func seedWorkspace(t *testing.T, store *db.Store, name string) db.Workspace {
 	t.Helper()
-	ws, err := store.CreateWorkspace(name, name, "", filepath.Join(t.TempDir(), name))
+	ws, err := workspaces.New(store, t.TempDir()).Create(workspaces.Create{
+		DisplayName: name,
+		Dir:         filepath.Join(t.TempDir(), name),
+	})
 	if err != nil {
 		t.Fatalf("create workspace %q: %v", name, err)
 	}

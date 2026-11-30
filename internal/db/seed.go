@@ -20,11 +20,12 @@ var SeedCopyCodeJS string
 //go:embed seed/fonts/inter-latin.woff2
 var SeedInterLatinWOFF2 []byte
 
-// seedWorkspaceDefaults writes the default workspace assets (JS/CSS, fonts)
+// SeedWorkspaceDefaults writes the default workspace assets (JS/CSS, fonts)
 // into the given layout's root. Existing files are preserved — the seed only
 // writes when the target is absent, so re-running on an existing workspace
-// won't clobber user edits.
-func seedWorkspaceDefaults(layout Layout) error {
+// won't clobber user edits. internal/workspaces calls it after it has decided
+// whether it may create the folder at all.
+func SeedWorkspaceDefaults(layout Layout) error {
 	// Text assets (shared JS helpers)
 	files := []struct {
 		path    string
