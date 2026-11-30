@@ -7,12 +7,12 @@ import (
 	"github.com/yuin/goldmark/extension"
 )
 
-// md is the shared goldmark instance, configured with the external-link
-// extender. Package-private — callers use Render.
+// md is the shared goldmark instance, configured with the link renderer that
+// applies the URL allowlist. Package-private — callers use Render.
 var md = goldmark.New(
 	goldmark.WithExtensions(
 		extension.Table,
-		&externalLinkExtender{},
+		&linkRenderer{},
 	),
 )
 
