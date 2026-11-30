@@ -414,3 +414,49 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 		t.Fatalf("status not flipped to published:\n%s", read)
 	}
 }
+
+// Slugs are unique across workspaces and there is no --slug flag, so a reused
+// title is a conflict. It must read as one, and it must leave the page that
+// owns the slug serving its own content.
+func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	for _, name := range []string{"ws-a", "ws-b"} {
+		if _, err := store.CreateWorkspace(name, name, "", filepath.Join(home, name)); err != nil {
+			t.Fatalf("seed workspace: %v", err)
+		}
+	}
+
+	first := writeBodyFile(t, "<html><body><p>alpha original</p></body></html>")
+	_ = runWithStore(t, []string{"page", "add", first, "--workspace", "ws-a", "--title", "totals chart"}, store)
+
+	second := writeBodyFile(t, "<html><body><p>omega clobber</p></body></html>")
+	out, err := runWithStoreErr(t, []string{"page", "add", second, "--workspace", "ws-b", "--title", "totals chart"}, store)
+	if err == nil {
+		t.Fatalf("second add of the same title succeeded:\n%s", out)
+	}
+	msg := err.Error()
+	if strings.Contains(msg, "UNIQUE constraint") {
+		t.Fatalf("clash surfaced as raw SQL: %s", msg)
+	}
+	if !strings.Contains(msg, "totals-chart") || !strings.Contains(msg, "harbor page update totals-chart") {
+		t.Fatalf("clash error should name the page and the update command: %s", msg)
+	}
+
+	managed := artifacts.Path(resolveDataDir(), "ws-a", "totals-chart", "html")
+	data, rerr := os.ReadFile(managed)
+	if rerr != nil {
+		t.Fatalf("read served file: %v", rerr)
+	}
+	if !strings.Contains(string(data), "alpha original") {
+		t.Fatalf("rejected import replaced the served file:\n%s", data)
+	}
+	if _, serr := os.Stat(artifacts.Path(resolveDataDir(), "ws-b", "totals-chart", "html")); !os.IsNotExist(serr) {
+		t.Fatalf("rejected import left a file for an unrecorded page: %v", serr)
+	}
+	if got := runWithStore(t, []string{"page", "list", "--search", "alpha"}, store); !strings.Contains(got, "totals-chart") {
+		t.Fatalf("existing page lost its index entry:\n%s", got)
+	}
+}
