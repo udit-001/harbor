@@ -271,7 +271,7 @@ func TestPageUpdateFileReplacesContent(t *testing.T) {
 		t.Fatalf("search still returns stale body text:\n%s", got)
 	}
 
-	// updated_at bumped (nanosecond precision makes same-second flake impossible).
+	// updated_at bumped (millisecond precision makes a same-second flake practically impossible).
 	after := jsonTime(t, runWithStore(t, []string{"page", "read", "totals-chart", "--json"}, store), "updatedAt")
 	if !after.After(before) {
 		t.Fatalf("updated_at not bumped: before=%s after=%s", before, after)

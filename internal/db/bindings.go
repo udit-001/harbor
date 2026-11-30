@@ -25,10 +25,10 @@ func (s *Store) BindWorkspaceDir(folder, workspaceName string) error {
 	if folder == "" {
 		return fmt.Errorf("cannot bind an empty folder")
 	}
-	_, err = s.db.Exec(`INSERT INTO workspace_bindings (folder_path, workspace_id)
-		VALUES (?, ?)
+	_, err = s.db.Exec(`INSERT INTO workspace_bindings (folder_path, workspace_id, created_at)
+		VALUES (?, ?, ?)
 		ON CONFLICT(folder_path) DO UPDATE SET workspace_id = excluded.workspace_id`,
-		folder, wsID)
+		folder, wsID, nowTimestamp())
 	return err
 }
 

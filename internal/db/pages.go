@@ -122,10 +122,11 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 		return Page{}, gerr
 	}
 
+	now := nowTimestamp()
 	res, err := s.db.Exec(
-		`INSERT INTO pages (slug, workspace_id, title, description, context, status, format, origin_path, body_text)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		slug, workspaceID, title, description, context, status, format, originPath, bodyText,
+		`INSERT INTO pages (slug, workspace_id, title, description, context, status, format, origin_path, body_text, created_at, updated_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		slug, workspaceID, title, description, context, status, format, originPath, bodyText, now, now,
 	)
 	if err != nil {
 		if isUniqueViolation(err, "pages.slug") {
@@ -164,7 +165,7 @@ func (s *Store) PageBySlug(slug string) (Page, error) {
 // first.
 func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 	where, args := pageWhere(filter)
-	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY p.updated_at DESC", args...)
+	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY p.updated_at DESC, p.id DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +193,7 @@ func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	FROM pages p
 	LEFT JOIN workspaces w ON w.id = p.workspace_id
 	WHERE ` + where + `
-	ORDER BY p.updated_at DESC`
+	ORDER BY p.updated_at DESC, p.id DESC`
 
 	args := append([]any{CommentStatusOpen}, filterArgs...)
 	rows, err := s.db.Query(query, args...)

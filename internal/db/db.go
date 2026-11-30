@@ -49,11 +49,21 @@ type Store struct {
 	pool *sqlx.DB // nil on a Tx-bound Store
 }
 
-// nowTimestamp returns the current UTC time as an RFC3339Nano string.
-// This is the single source of truth for timestamp formatting across
-// all write paths, ensuring ORDER BY works correctly on TEXT columns.
+// nowTimestamp returns the current UTC time in the one format every timestamp
+// column holds: "2006-01-02 15:04:05.000".
+//
+// Fixed width, so ORDER BY on a TEXT column is time order, and millisecond
+// precision, so two writes in the same second still order. It is the shape
+// SQLite's own strftime('%Y-%m-%d %H:%M:%f') writes, so SQL date functions read
+// it back unchanged.
+//
+// One writer, one format, and every insert passes it explicitly: a column that
+// took one shape from a schema DEFAULT and another from Go did not sort later,
+// it sorted wrong. RFC3339's "T" outranks the space in "2006-01-02 15:04:05",
+// which ranked every page that was ever updated above every page that was newer
+// but never touched.
 func nowTimestamp() string {
-	return time.Now().UTC().Format(time.RFC3339Nano)
+	return time.Now().UTC().Format("2006-01-02 15:04:05.000")
 }
 
 // SQL exposes the underlying *sql.DB for migration tooling (goose). It is
