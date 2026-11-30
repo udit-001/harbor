@@ -402,10 +402,13 @@ func handleCreatePageComment(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// handleUpdatePageComment edits an open comment (body + anchors) and/or
-// transitions its status. Editing a done comment is rejected (HARB-20).
+// handleUpdatePageComment applies a partial edit to a comment on the page named
+// in the URL. The slug is part of the address, not decoration: a comment that
+// is not on this page is not found through this page's path. Validation and the
+// write happen inside db.PatchComment, so a rejected field changes nothing.
 func handleUpdatePageComment(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		slug := r.PathValue("slug")
 		id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 		if err != nil {
 			jsonError(w, "invalid comment id", http.StatusBadRequest)
@@ -420,27 +423,14 @@ func handleUpdatePageComment(store *db.Store) http.HandlerFunc {
 			jsonError(w, "invalid request body", http.StatusBadRequest)
 			return
 		}
-		var out db.CommentView
-		if body.Body != nil || body.Anchors != nil {
-			b := ""
-			if body.Body != nil {
-				b = *body.Body
-			}
-			out, err = store.UpdateComment(id, b, body.Anchors)
-			if err != nil {
-				jsonError(w, err.Error(), http.StatusBadRequest)
-				return
-			}
+		current, err := store.CommentByID(id)
+		if err != nil || current.PageSlug != slug {
+			jsonError(w, "comment not found", http.StatusNotFound)
+			return
 		}
-		if body.Status != nil {
-			out, err = store.UpdateCommentStatus(id, *body.Status)
-			if err != nil {
-				jsonError(w, err.Error(), http.StatusBadRequest)
-				return
-			}
-		}
-		if body.Body == nil && body.Anchors == nil && body.Status == nil {
-			jsonError(w, "nothing to update", http.StatusBadRequest)
+		out, err := store.PatchComment(id, db.CommentPatch{Body: body.Body, Anchors: body.Anchors, Status: body.Status})
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusBadRequest)
 			return
 		}
 		jsonResponse(w, out)

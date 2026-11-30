@@ -270,7 +270,7 @@ func TestCreateCommentAnchorsMultiAndReply(t *testing.T) {
 	}
 }
 
-func TestUpdateCommentEditOpenOnly(t *testing.T) {
+func TestPatchCommentEditOpenOnly(t *testing.T) {
 	s := newTestStore(t)
 	slug := seedPageForComments(t, s, "ws", "editable")
 
@@ -282,18 +282,28 @@ func TestUpdateCommentEditOpenOnly(t *testing.T) {
 		t.Fatalf("updated_at should be set on create")
 	}
 
-	// Editing an open comment updates body + anchors.
-	edited, err := s.UpdateComment(c.ID, "revised wording", []Anchor{{Kind: AnchorKindText, Path: "#kpi", Quote: "revised"}})
+	// A partial edit changes only what it names.
+	body := "revised wording"
+	edited, err := s.PatchComment(c.ID, CommentPatch{Body: &body})
 	if err != nil {
 		t.Fatalf("edit open comment: %v", err)
 	}
-	if edited.Body != "revised wording" || len(edited.Anchors) != 1 ||
-		edited.Anchors[0].Kind != AnchorKindText || edited.Quote != "revised" {
-		t.Fatalf("edit not applied: %+v", edited)
+	if edited.Body != body || len(edited.Anchors) != 1 || edited.Anchors[0].Path != ".hero" {
+		t.Fatalf("body edit touched the anchors: %+v", edited)
 	}
 
-	// Empty body is rejected.
-	if _, err := s.UpdateComment(c.ID, " ", nil); err == nil {
+	anchors := []Anchor{{Kind: AnchorKindText, Path: "#kpi", Quote: "revised"}}
+	edited, err = s.PatchComment(c.ID, CommentPatch{Anchors: anchors})
+	if err != nil {
+		t.Fatalf("re-anchor open comment: %v", err)
+	}
+	if edited.Body != body || len(edited.Anchors) != 1 || edited.Anchors[0].Kind != AnchorKindText || edited.Quote != "revised" {
+		t.Fatalf("anchor edit not applied: %+v", edited)
+	}
+
+	// Empty body is rejected, and the stored comment keeps its wording.
+	empty := " "
+	if _, err := s.PatchComment(c.ID, CommentPatch{Body: &empty}); err == nil {
 		t.Fatalf("expected error for empty body on edit")
 	}
 
@@ -301,7 +311,83 @@ func TestUpdateCommentEditOpenOnly(t *testing.T) {
 	if _, err := s.UpdateCommentStatus(c.ID, CommentStatusDone); err != nil {
 		t.Fatalf("close: %v", err)
 	}
-	if _, err := s.UpdateComment(c.ID, "late revision", nil); err == nil {
+	late := "late revision"
+	if _, err := s.PatchComment(c.ID, CommentPatch{Body: &late}); err == nil {
 		t.Fatalf("expected error editing a done comment")
+	}
+}
+
+// A rejected field must not half-apply: validation runs before the write.
+func TestPatchCommentValidatesBeforeWriting(t *testing.T) {
+	s := newTestStore(t)
+	slug := seedPageForComments(t, s, "ws", "atomic")
+
+	c, err := s.CreateCommentAnchors(slug, "original", []Anchor{{Kind: AnchorKindElement, Path: ".hero"}}, 0)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	body, bogus := "revised", "bogus"
+	if _, err := s.PatchComment(c.ID, CommentPatch{Body: &body, Status: &bogus}); err == nil {
+		t.Fatalf("expected error for an unknown status")
+	}
+	stored, err := s.CommentByID(c.ID)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if stored.Body != "original" {
+		t.Fatalf("body = %q, want original: a rejected patch wrote anyway", stored.Body)
+	}
+}
+
+// A status transition is a whole patch on its own, and keeps the resolution
+// time when it does not resolve.
+func TestPatchCommentStatus(t *testing.T) {
+	s := newTestStore(t)
+	slug := seedPageForComments(t, s, "ws", "status")
+
+	c, err := s.CreateCommentAnchors(slug, "original", nil, 0)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	done := CommentStatusDone
+	closed, err := s.PatchComment(c.ID, CommentPatch{Status: &done})
+	if err != nil {
+		t.Fatalf("close via patch: %v", err)
+	}
+	if closed.Status != CommentStatusDone || closed.ResolvedAt == nil {
+		t.Fatalf("close not applied: %+v", closed)
+	}
+	if closed.Body != "original" || len(closed.Anchors) != 1 {
+		t.Fatalf("status patch touched the content: %+v", closed)
+	}
+}
+
+// resolved_at means "closed at". Reopening clears it, so a row never claims to
+// be open and resolved at the same time.
+func TestPatchCommentReopenClearsResolution(t *testing.T) {
+	s := newTestStore(t)
+	slug := seedPageForComments(t, s, "ws", "reopen")
+
+	c, err := s.CreateCommentAnchors(slug, "original", nil, 0)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	done := CommentStatusDone
+	closed, err := s.PatchComment(c.ID, CommentPatch{Status: &done})
+	if err != nil {
+		t.Fatalf("close: %v", err)
+	}
+	if closed.ResolvedAt == nil {
+		t.Fatalf("closed comment has no resolved_at: %+v", closed)
+	}
+
+	open := CommentStatusOpen
+	reopened, err := s.PatchComment(c.ID, CommentPatch{Status: &open})
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	if reopened.Status != CommentStatusOpen || reopened.ResolvedAt != nil {
+		t.Fatalf("reopened = %+v, want open with no resolved_at", reopened)
 	}
 }

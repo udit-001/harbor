@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +22,7 @@ import (
 // to a real temp dir so handlers that read from disk work correctly.
 type testEnv struct {
 	store   *db.Store
-	mux     *http.ServeMux
+	mux     http.Handler
 	wsDir   string
 	dataDir string
 }
@@ -50,10 +51,22 @@ func newTestEnv(t *testing.T) *testEnv {
 
 func (e *testEnv) get(t *testing.T, target string) *httptest.ResponseRecorder {
 	t.Helper()
+	return e.serve(newRequest("GET", target, nil))
+}
+
+// serve drives one request through the mux.
+func (e *testEnv) serve(req *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", target, nil)
 	e.mux.ServeHTTP(rec, req)
 	return rec
+}
+
+// newRequest builds a request from the dashboard's own origin. httptest
+// defaults Host to example.com, which guard refuses.
+func newRequest(method, target string, body io.Reader) *http.Request {
+	req := httptest.NewRequest(method, target, body)
+	req.Host = "127.0.0.1:7788"
+	return req
 }
 
 func (e *testEnv) workspaceID(t *testing.T) int64 {

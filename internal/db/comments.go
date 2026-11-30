@@ -188,33 +188,87 @@ func (s *Store) CreateComment(pageSlug, anchor, quote, typ, body string) (Commen
 	return s.CreateCommentAnchors(pageSlug, body, []Anchor{{Kind: typ, Path: anchor, Quote: quote}}, 0)
 }
 
-// UpdateComment edits an open comment's body and anchors (HARB-20: edit is
-// open-only — done comments are never revised). Returns the updated view.
-func (s *Store) UpdateComment(id int64, body string, anchors []Anchor) (CommentView, error) {
+// CommentPatch is a partial edit: a nil field is left exactly as stored. It
+// exists so "change the body, keep the anchors" is expressible — a body+anchors
+// pair cannot say that, and a caller passing nil anchors silently resets them
+// to a whole-page anchor.
+type CommentPatch struct {
+	Body    *string
+	Anchors []Anchor // nil keeps the stored list; an empty list means whole page
+	Status  *string
+}
+
+// PatchComment applies a partial edit as one statement. Everything is
+// validated before anything is written, so a patch with one bad field leaves
+// the comment untouched. Editing the body or the anchors of a comment that is
+// no longer open is refused (HARB-20); a status transition is allowed from any
+// state.
+func (s *Store) PatchComment(id int64, patch CommentPatch) (CommentView, error) {
+	if patch.Body == nil && patch.Anchors == nil && patch.Status == nil {
+		return CommentView{}, fmt.Errorf("nothing to update")
+	}
 	current, err := s.CommentByID(id)
 	if err != nil {
 		return CommentView{}, err
 	}
-	if current.Status != CommentStatusOpen {
+	if (patch.Body != nil || patch.Anchors != nil) && current.Status != CommentStatusOpen {
 		return CommentView{}, fmt.Errorf("comment %d is %q; only open comments can be edited", id, current.Status)
 	}
-	if strings.TrimSpace(body) == "" {
-		return CommentView{}, fmt.Errorf("comment body must not be empty")
+
+	sets := make([]string, 0, 6)
+	args := make([]any, 0, 8)
+
+	if patch.Body != nil {
+		if strings.TrimSpace(*patch.Body) == "" {
+			return CommentView{}, fmt.Errorf("comment body must not be empty")
+		}
+		sets = append(sets, "body = ?")
+		args = append(args, *patch.Body)
 	}
-	anchors, typ, anchor, quote, err := normalizeAnchors(anchors)
-	if err != nil {
-		return CommentView{}, err
+
+	if patch.Anchors != nil {
+		anchors, typ, anchor, quote, aerr := normalizeAnchors(patch.Anchors)
+		if aerr != nil {
+			return CommentView{}, aerr
+		}
+		anchorsJSON, jerr := json.Marshal(anchors)
+		if jerr != nil {
+			return CommentView{}, fmt.Errorf("encode anchors: %w", jerr)
+		}
+		sets = append(sets, "anchors = ?", "anchor = ?", "quote = ?", "type = ?")
+		args = append(args, string(anchorsJSON), anchor, quote, typ)
 	}
-	anchorsJSON, err := json.Marshal(anchors)
-	if err != nil {
-		return CommentView{}, fmt.Errorf("encode anchors: %w", err)
+
+	if patch.Status != nil {
+		status, serr := normalizeCommentStatus(*patch.Status)
+		if serr != nil {
+			return CommentView{}, serr
+		}
+		// resolved_at is set exactly when the comment is done: reopening clears
+		// it, so a row never claims to be open and resolved at once.
+		var resolved any
+		if status == CommentStatusDone {
+			resolved = nowTimestamp()
+		}
+		sets = append(sets, "status = ?", "resolved_at = ?")
+		args = append(args, status, resolved)
 	}
-	_, err = s.db.Exec(
-		`UPDATE comments SET body = ?, anchors = ?, anchor = ?, quote = ?, type = ?, updated_at = ? WHERE id = ?`,
-		body, string(anchorsJSON), anchor, quote, typ, nowTimestamp(), id,
-	)
+
+	sets = append(sets, "updated_at = ?")
+	args = append(args, nowTimestamp())
+
+	// The open check above is a read; this makes it hold at write time too, so a
+	// comment closed by a concurrent request is not rewritten behind HARB-20.
+	where, whereArgs := "id = ?", []any{id}
+	if patch.Body != nil || patch.Anchors != nil {
+		where, whereArgs = "id = ? AND status = ?", []any{id, CommentStatusOpen}
+	}
+	res, err := s.db.Exec("UPDATE comments SET "+strings.Join(sets, ", ")+" WHERE "+where, append(args, whereArgs...)...)
 	if err != nil {
 		return CommentView{}, fmt.Errorf("update comment %d: %w", id, err)
+	}
+	if n, rerr := res.RowsAffected(); rerr == nil && n == 0 {
+		return CommentView{}, fmt.Errorf("comment %d was closed by another request; only open comments can be edited", id)
 	}
 	return s.CommentByID(id)
 }
@@ -289,32 +343,10 @@ func (s *Store) OpenCommentCounts() (map[string]int, error) {
 
 // UpdateCommentStatus transitions a comment's lifecycle state
 // (open → in-progress → done). Setting done records resolved_at. Returns the
-// updated view.
+// updated view. It is the status-only form of PatchComment, so both go through
+// one write path.
 func (s *Store) UpdateCommentStatus(id int64, status string) (CommentView, error) {
-	normalized, err := normalizeCommentStatus(status)
-	if err != nil {
-		return CommentView{}, err
-	}
-	current, err := s.CommentByID(id)
-	if err != nil {
-		return CommentView{}, err
-	}
-
-	var resolved any
-	if normalized == CommentStatusDone {
-		resolved = nowTimestamp()
-	} else {
-		resolved = current.ResolvedAt
-	}
-
-	_, err = s.db.Exec(
-		`UPDATE comments SET status = ?, resolved_at = ? WHERE id = ?`,
-		normalized, resolved, id,
-	)
-	if err != nil {
-		return CommentView{}, fmt.Errorf("update comment %d: %w", id, err)
-	}
-	return s.CommentByID(id)
+	return s.PatchComment(id, CommentPatch{Status: &status})
 }
 
 // CloseComment resolves a comment (status → done).

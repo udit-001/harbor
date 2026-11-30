@@ -22,11 +22,9 @@ func seedCommentPage(t *testing.T, env *testEnv) string {
 
 // postJSON issues a POST with the given JSON body and returns the recorder.
 func postJSON(env *testEnv, target, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("POST", target, strings.NewReader(body))
+	req := newRequest("POST", target, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	env.mux.ServeHTTP(rec, req)
-	return rec
+	return env.serve(req)
 }
 
 func TestCommentsAPIEmptyThenCreate(t *testing.T) {
@@ -180,11 +178,9 @@ func TestCommentsAPIValidation(t *testing.T) {
 
 // patchJSON issues a PATCH with the given JSON body and returns the recorder.
 func patchJSON(env *testEnv, target, body string) *httptest.ResponseRecorder {
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest("PATCH", target, strings.NewReader(body))
+	req := newRequest("PATCH", target, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
-	env.mux.ServeHTTP(rec, req)
-	return rec
+	return env.serve(req)
 }
 
 func TestCommentsAPIMultiAnchorCreateAndEdit(t *testing.T) {
@@ -217,5 +213,102 @@ func TestCommentsAPIMultiAnchorCreateAndEdit(t *testing.T) {
 	}
 	if edited.Body != "revised" || len(edited.Anchors) != 1 || edited.Anchors[0].Kind != db.AnchorKindElement {
 		t.Fatalf("edit not applied: %+v", edited)
+	}
+}
+
+// createAnchoredComment posts one two-anchor comment and returns it.
+func createAnchoredComment(t *testing.T, env *testEnv, slug string) db.CommentView {
+	t.Helper()
+	rec := postJSON(env, "/api/pages/"+slug+"/comments",
+		`{"body":"flag both rows","anchors":[{"kind":"text","path":"#row-a","quote":"off"},{"kind":"element","path":".hero"}]}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create comment: %d %s", rec.Code, rec.Body.String())
+	}
+	var created db.CommentView
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	return created
+}
+
+func TestCommentPatchBodyKeepsAnchors(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	created := createAnchoredComment(t, env, slug)
+
+	rec := patchJSON(env, fmt.Sprintf("/api/pages/%s/comments/%d", slug, created.ID), `{"body":"revised"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch code = %d: %s", rec.Code, rec.Body.String())
+	}
+	var edited db.CommentView
+	json.Unmarshal(rec.Body.Bytes(), &edited)
+	if edited.Body != "revised" {
+		t.Fatalf("body = %q, want revised", edited.Body)
+	}
+	if len(edited.Anchors) != 2 || edited.Anchors[0].Path != "#row-a" || edited.Anchors[1].Path != ".hero" {
+		t.Fatalf("anchors = %+v, want both kept", edited.Anchors)
+	}
+}
+
+func TestCommentPatchAnchorsKeepBody(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	created := createAnchoredComment(t, env, slug)
+
+	rec := patchJSON(env, fmt.Sprintf("/api/pages/%s/comments/%d", slug, created.ID),
+		`{"anchors":[{"kind":"element","path":".footer"}]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch code = %d: %s", rec.Code, rec.Body.String())
+	}
+	var edited db.CommentView
+	json.Unmarshal(rec.Body.Bytes(), &edited)
+	if edited.Body != created.Body {
+		t.Fatalf("body = %q, want %q kept", edited.Body, created.Body)
+	}
+	if len(edited.Anchors) != 1 || edited.Anchors[0].Path != ".footer" {
+		t.Fatalf("anchors = %+v, want the one new anchor", edited.Anchors)
+	}
+}
+
+// The slug in the URL is part of the address: a comment reachable only through
+// another page's path is a comment the caller has no business editing.
+func TestCommentPatchScopedToPage(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	if _, err := env.store.CreatePage(env.workspaceID(t), "Other Page", "", "", "", "", "", "body", nil); err != nil {
+		t.Fatalf("create second page: %v", err)
+	}
+	created := createAnchoredComment(t, env, slug)
+
+	rec := patchJSON(env, fmt.Sprintf("/api/pages/other-page/comments/%d", created.ID), `{"body":"hijacked"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("cross-page patch code = %d, want 404: %s", rec.Code, rec.Body.String())
+	}
+	stored, err := env.store.CommentByID(created.ID)
+	if err != nil {
+		t.Fatalf("reload comment: %v", err)
+	}
+	if stored.Body != created.Body || len(stored.Anchors) != 2 {
+		t.Fatalf("comment changed through the wrong page: %+v", stored)
+	}
+}
+
+// Validation runs before the write: a patch with one bad field changes nothing.
+func TestCommentPatchValidatesBeforeWriting(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	created := createAnchoredComment(t, env, slug)
+
+	rec := patchJSON(env, fmt.Sprintf("/api/pages/%s/comments/%d", slug, created.ID),
+		`{"body":"revised","status":"bogus"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("patch code = %d, want 400: %s", rec.Code, rec.Body.String())
+	}
+	stored, err := env.store.CommentByID(created.ID)
+	if err != nil {
+		t.Fatalf("reload comment: %v", err)
+	}
+	if stored.Body != created.Body {
+		t.Fatalf("body = %q, want %q (a rejected patch must not half-apply)", stored.Body, created.Body)
 	}
 }
