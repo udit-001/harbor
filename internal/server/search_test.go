@@ -1,10 +1,13 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/render"
 )
 
 // TestSearchAPIToleratesPunctuation is the regression test for the 500 a
@@ -56,5 +59,47 @@ func TestLibraryFirstPaintNarrowsBySearch(t *testing.T) {
 	}
 	if !strings.Contains(body, "1 pages") {
 		t.Errorf("first paint count does not reflect the search")
+	}
+}
+
+// TestPagesAPIAnswersSearchBoxFromTheIndex is the contract the library's search
+// box depends on: /api/pages narrows by the same FTS match as first paint, so a
+// query that reaches page body text is found in both. The client used to
+// substring-match titles and tags over the fetched list, so a body-only word was
+// found on first paint and lost the moment the script took over.
+func TestPagesAPIAnswersSearchBoxFromTheIndex(t *testing.T) {
+	env := newTestEnv(t)
+	wsID := env.workspaceID(t)
+	// "quarterly" appears in this page's body and nowhere else: not in a title,
+	// a description, a tag, or a workspace name.
+	if _, err := env.store.CreatePage(wsID, "Alpha Page", "a chart", "", "", "html", "", "quarterly totals across regions", nil); err != nil {
+		t.Fatalf("seed alpha: %v", err)
+	}
+	if _, err := env.store.CreatePage(wsID, "Beta Page", "", "", "", "html", "", "unrelated words only", nil); err != nil {
+		t.Fatalf("seed beta: %v", err)
+	}
+
+	var rows []render.PageRow
+	rec := env.get(t, "/api/pages?q=quarterly")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/pages?q=quarterly = %d", rec.Code)
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &rows); err != nil {
+		t.Fatalf("decode rows: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Slug != "alpha-page" {
+		t.Fatalf("search rows = %+v, want only the page whose body matches", rows)
+	}
+
+	// No query means the whole library, which is what the client keeps in hand
+	// for the facet filters.
+	json.Unmarshal(env.get(t, "/api/pages").Body.Bytes(), &rows)
+	if len(rows) != 2 {
+		t.Fatalf("unfiltered rows = %d, want 2", len(rows))
+	}
+
+	// Punctuation reaches here from a search box: it must be a plain query.
+	if rec := env.get(t, "/api/pages?q="+url.QueryEscape("c++")); rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/pages?q=c++ = %d", rec.Code)
 	}
 }

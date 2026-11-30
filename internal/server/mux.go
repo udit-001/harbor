@@ -319,13 +319,14 @@ func handleAppShell(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// handlePagesJSON serves the complete page list as JSON — the dataset the
-// library's client-side filters (status pills, search, sidebar workspace/tag)
-// run against in the browser. No filtering here: the client holds the full set
-// and narrows it locally for instant feedback without reloads.
+// handlePagesJSON serves the page list as JSON: the display rows the library
+// renders, narrowed by the same filter the page shell uses. The client asks here
+// for the text match (the index lives on this side) and keeps the status /
+// workspace / tag facets in the browser over the rows it gets back, so a pill or
+// sidebar click stays instant while a search still runs through FTS.
 func handlePagesJSON(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows, err := libraryRows(store, db.PageFilter{})
+		rows, err := libraryRows(store, pageFilterFromQuery(r))
 		if err != nil {
 			jsonError(w, "the page list could not be read", http.StatusInternalServerError)
 			return

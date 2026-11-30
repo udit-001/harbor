@@ -251,11 +251,13 @@ func libraryEmpty() string {
 }
 
 func libraryScript(data LibraryData) string {
-	// Client-side filtering over one fetched dataset. The server still renders
-	// the first paint (correct for the current URL), then this script takes
-	// over: it fetches the full page list once and narrows it in the browser for
-	// instant feedback — no reloads. Filters stay in the URL via history.pushState,
-	// so back/forward and deep links keep working (popstate re-applies them).
+	// The list is filtered in the browser, and the search box is the exception.
+	// Text search belongs to the server: the index is FTS5 over page text, so a
+	// query can reach a word that appears only in a page's body, and one search
+	// box through one engine is the only way first paint and this script can
+	// agree. Everything else (status pills, sidebar workspace/tag) narrows the
+	// rows already in hand, so it stays instant. Filters stay in the URL via
+	// history.pushState, so back/forward and deep links keep working.
 	return `<script>
 (function(){
   var input=document.getElementById('q');
@@ -263,6 +265,11 @@ func libraryScript(data LibraryData) string {
   var countEl=document.querySelector('.topbar .title .count');
   var ready=false;
   var ALL=[];
+  // SEARCH holds the rows the server returned for SEARCH.q. A response that a
+  // newer keystroke overtook is dropped, so the list cannot settle on an older
+  // query's rows.
+  var SEARCH={q:'',rows:[],err:false};
+  var seq=0;
 
   function params(){ return new URLSearchParams(location.search); }
   var H=window.__harbor||{};
@@ -274,14 +281,12 @@ func libraryScript(data LibraryData) string {
   function push(){ history.pushState({}, '', '/'+(qs()?'?'+qs():'')); }
 
   function filtered(){
-    var q=state.q.trim().toLowerCase();
-    return ALL.filter(function(p){
+    var rows=state.q.trim()?SEARCH.rows:ALL;
+    return rows.filter(function(p){
       if(state.status && p.status!==state.status) return false;
       if(state.workspace && p.workspace!==state.workspace) return false;
       if(state.tag && (!p.tags||p.tags.indexOf(state.tag)===-1)) return false;
-      if(!q) return true;
-      var hay=(p.title+' '+(p.tags||[]).join(' ')+' '+p.workspace+(p.desc?' '+p.desc:'')).toLowerCase();
-      return hay.indexOf(q)!==-1;
+      return true;
     });
   }
 
@@ -298,24 +303,26 @@ func libraryScript(data LibraryData) string {
       +'<span class="badge fmt">'+esc(r.format||'html')+'</span>'
       +'<span class="badge '+statusClass(r.status)+'">'+esc(r.status)+'</span></div></a>';
   }
-  function emptyHTML(noPages){
-    return noPages
-      ? '<div class="empty"><h2>No pages yet</h2><p>'+H.emptyCopy+'</p></div>'
-      : '<div class="empty"><h2>No pages match these filters</h2><p>Try a different status, workspace, tag, or query.</p><button type="button" class="clear" id="clear-filters">Clear all filters</button></div>';
+  function emptyHTML(){
+    if(state.q.trim()&&SEARCH.err)
+      return '<div class="empty"><h2>Search is unavailable</h2><p>The library index could not be read just now. Clear the search to keep browsing.</p><button type="button" class="clear" id="clear-filters">Clear search</button></div>';
+    if(ALL.length===0)
+      return '<div class="empty"><h2>No pages yet</h2><p>'+H.emptyCopy+'</p></div>';
+    return '<div class="empty"><h2>No pages match these filters</h2><p>Try a different status, workspace, tag, or query.</p><button type="button" class="clear" id="clear-filters">Clear all filters</button></div>';
   }
 
   function render(){
     if(!ready){ return; }
     var rows=filtered();
     countEl.textContent=rows.length+' pages';
-    if(!rows.length){ listEl.innerHTML=emptyHTML(ALL.length===0); bindClear(); }
+    if(!rows.length){ listEl.innerHTML=emptyHTML(); bindClear(); }
     else { listEl.innerHTML=rows.map(rowHTML).join(''); }
     // Brief fade-in so filter/search/clear don't teleport the whole list.
     listEl.classList.remove('swap'); void listEl.offsetWidth; listEl.classList.add('swap');
   }
   function bindClear(){
     var b=document.getElementById('clear-filters');
-    if(b) b.addEventListener('click',function(){ state.q='';state.status='';state.workspace='';state.tag=''; input.value=''; render(); updateActive(); push(); });
+    if(b) b.addEventListener('click',function(){ state.q='';state.status='';state.workspace='';state.tag=''; input.value=''; loadRows(); push(); });
   }
 
   function updateActive(){
@@ -335,6 +342,32 @@ func libraryScript(data LibraryData) string {
     render();
     updateActive();
     moveThumb();
+  }
+
+  // fetchRows asks the server's index for one query and paints when it lands.
+  // Until then the previous rows stay up rather than flashing an empty list.
+  function fetchRows(q){
+    var mine=++seq;
+    fetch('/api/pages?q='+encodeURIComponent(q),{headers:{'Accept':'application/json'}})
+      .then(function(r){ if(!r.ok) throw new Error('search '+r.status); return r.json(); })
+      .then(function(list){
+        if(mine!==seq||state.q!==q) return;
+        SEARCH={q:q,rows:Array.isArray(list)?list:[],err:false};
+        apply();
+      })
+      .catch(function(){
+        if(mine!==seq||state.q!==q) return;
+        SEARCH={q:q,rows:[],err:true};
+        apply();
+      });
+  }
+
+  // loadRows makes the list reflect the search box: the server's rows when
+  // something is typed, the whole library when it is empty.
+  function loadRows(){
+    var q=state.q.trim();
+    if(!q){ SEARCH={q:'',rows:[],err:false}; apply(); return; }
+    fetchRows(q);
   }
   // Sliding active thumb for the status pills: the selected pill's highlight
   // glides to the active tab via a composited transform (interruptible, no
@@ -398,24 +431,24 @@ func libraryScript(data LibraryData) string {
     input.focus();
   });
 
-  // Search — live, client-side.
+  // Search — live, through the server's index on a short debounce.
   var debounce;
   input.addEventListener('input',function(){
     clearTimeout(debounce);
-    debounce=setTimeout(function(){ state.q=input.value; apply(); push(); },120);
+    debounce=setTimeout(function(){ state.q=input.value; push(); loadRows(); },120);
   });
   // Back / forward re-applies the prior URL (no reload).
   window.addEventListener('popstate',function(){
     var p=new URLSearchParams(location.search);
     state.q=p.get('q')||''; state.status=p.get('status')||''; state.workspace=p.get('workspace')||''; state.tag=p.get('tag')||'';
-    apply();
+    loadRows();
   });
 
-  // Fetch the full set once, then take over rendering.
-  fetch('/api/pages').then(function(r){return r.json();}).then(function(list){
+  // The whole library, fetched once; the search box asks for its own rows.
+  fetch('/api/pages').then(function(r){ if(!r.ok) throw new Error('list '+r.status); return r.json(); }).then(function(list){
     ALL=Array.isArray(list)?list:[];
     ready=true;
-    apply();
+    loadRows();
   }).catch(function(){ /* keep the server-rendered list; links still navigate */ });
 
   // Theme toggle (mirrors harbor): flips [data-theme] on <html> and persists
@@ -431,8 +464,8 @@ func libraryScript(data LibraryData) string {
     setTimeout(function(){ document.body.classList.remove('theme-swap'); },220);
   });
 
-  // Live-sync hook: refetch the full dataset and re-apply the current filters.
-  window.__harborReload=function(){ fetch('/api/pages').then(function(r){return r.json();}).then(function(list){ ALL=Array.isArray(list)?list:[]; ready=true; apply(); }).catch(function(){}); };
+  // Live-sync hook: refetch the rows the current filters need and re-apply.
+  window.__harborReload=function(){ fetch('/api/pages').then(function(r){ if(!r.ok) throw new Error('list '+r.status); return r.json(); }).then(function(list){ ALL=Array.isArray(list)?list:[]; ready=true; loadRows(); }).catch(function(){}); };
 })();
 </script>` + `
 <script>window.__harbor={live:{topic:'home',mode:'library'},emptyCopy:` + escJS(emptyLibraryCopy) + `};</script>` + `
