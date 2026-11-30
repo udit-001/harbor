@@ -181,8 +181,8 @@ func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 // queries — visibly slow on Windows once the library grows past a few
 // hundred pages.
 //
-// filter.Query, when set, narrows by the same index match SearchPages uses —
-// one predicate, two projections. Results are ordered newest-updated first.
+// filter.Query, when set, narrows by the same index match ListPages uses — one
+// predicate, two projections. Results are ordered newest-updated first.
 func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	where, filterArgs := pageWhere(filter)
 

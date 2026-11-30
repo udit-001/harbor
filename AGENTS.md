@@ -26,10 +26,17 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/render/` — all HTML output.
 - `internal/db/` — SQLite via sqlx; `internal/migrate/` is goose-managed `*.sql`.
   `Store.Tx` hands a store bound to one transaction; grouped writes go through it.
+  `search.go` owns the **search index** read side: `PageFilter.Query` is the only
+  way search text enters a query, `pageWhere` is the one predicate every page
+  list shares, and a query is split into words before anything sees it, so no
+  character a reader types can arrive as FTS5 syntax or a LIKE wildcard.
 - `internal/pages/` — the **page write**. `Create`, `Update`, and `Reindex` are the
   only ways to write a page: they extract, stage, commit row plus tags in one
   transaction, then rename the file into place last. Don't stage or commit a page
-  file from a caller.
+  file from a caller. Every write stamps `extract.IndexRev` on the row, and
+  `RepairIndex` re-derives the text of pages stamped with an older one, so a
+  change to extraction reaches the library that already exists. Reindexing is a
+  repair: it never touches `updated_at`.
 - `internal/workspaces/` — the **workspace lifecycle**. `Create` and `Delete` are the
   only ways to make or remove a workspace folder: they resolve the absolute path,
   record whether Harbor created the folder (`workspaces.created_by_harbor`), and
@@ -44,9 +51,12 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream
-  re-derives a file kind from its extension. `urls` owns the **URL policy** —
-  `DashboardPath` for navigate events, `LinkHref` for markdown links, one scheme
-  allowlist behind both, so a `javascript:` destination never reaches a browser.
+  re-derives a file kind from its extension. `ArtifactBodyText` is also the **only**
+  producer of a page's index text: one case per format, one exit through
+  `Sanitize`, and `IndexRev` bumped whenever its output changes. `urls` owns the
+  **URL policy** — `DashboardPath` for navigate events, `LinkHref` for markdown
+  links, one scheme allowlist behind both, so a `javascript:` destination never
+  reaches a browser.
 
 ## Artifacts
 
@@ -113,6 +123,11 @@ define a `[data-theme="dark"]` block overriding the same CSS variables
   making the whole shell look oversized.
 - `internal/migrate/*.sql` are goose v3 migrations with **checksum verification**:
   never edit an already-applied migration (even a comment) — it breaks existing DBs.
+- **Timestamps hold one format**: `2006-01-02 15:04:05.000` UTC, from `db.nowTimestamp`,
+  and every insert passes both columns so the older seconds-format schema DEFAULT
+  never fires. `ORDER BY` on a TEXT column is a byte comparison, so a second shape
+  in the same column sorts wrong, not late — which is why "newest first" listed a
+  page updated at 19:01:27 above one created at 19:01:28.
 - `scripts/gen-winres.sh` regenerates Windows PE metadata into
   `cmd/harbor/*.syso` (committed) from `winres/winres.json` + `winres/harbor.ico`.
 - Pre-commit hook in `.githooks/pre-commit` runs `gofmt` on staged `.go`; CI runs
