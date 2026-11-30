@@ -147,3 +147,52 @@ func TestGuardRejectsMalformedOrigin(t *testing.T) {
 		}
 	}
 }
+
+// A link to Harbor pasted into Slack, Teams, or a mail client is a cross-site
+// top-level navigation: the browser reports Sec-Fetch-Site: cross-site. It is
+// still just a page load — the initiating app cannot read the response, and the
+// Host check already rules out the rebinding read — so it opens.
+func TestGuardOpensCrossSitePageLoad(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	req := httptest.NewRequest("GET", "/page/"+slug, nil)
+	req.Host = "127.0.0.1:7788"
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	req.Header.Set("Sec-Fetch-Mode", "navigate")
+	req.Header.Set("Sec-Fetch-Dest", "document")
+	if code := env.serve(req).Code; code != http.StatusOK {
+		t.Fatalf("cross-site page load: got %d, want 200", code)
+	}
+}
+
+// The page-load exemption is for GET/HEAD navigations a browser opens as a
+// document. Everything else stays refused: a form POST, an XHR, a subresource,
+// an iframe.
+func TestGuardExemptionDoesNotCoverRequests(t *testing.T) {
+	env := newTestEnv(t)
+	slug := seedCommentPage(t, env)
+	cases := []struct {
+		name, method, target, mode, dest string
+	}{
+		{"form post", "POST", "/api/pages/" + slug + "/comments", "navigate", "document"},
+		{"fetch", "GET", "/api/pages", "cors", "empty"},
+		{"script", "GET", "/css/app.css", "no-cors", "script"},
+		{"iframe", "GET", "/page/" + slug, "navigate", "iframe"},
+		{"no mode or dest", "GET", "/page/" + slug, "", ""},
+	}
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(`{"body":"x"}`))
+		req.Host = "127.0.0.1:7788"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Sec-Fetch-Site", "cross-site")
+		if tc.mode != "" {
+			req.Header.Set("Sec-Fetch-Mode", tc.mode)
+		}
+		if tc.dest != "" {
+			req.Header.Set("Sec-Fetch-Dest", tc.dest)
+		}
+		if code := env.serve(req).Code; code != http.StatusForbidden {
+			t.Errorf("%s: got %d, want 403", tc.name, code)
+		}
+	}
+}

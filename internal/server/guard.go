@@ -32,13 +32,29 @@ func guard(next http.Handler) http.Handler {
 			return
 		}
 		// The header covers what Origin misses: a request the browser sends
-		// without an Origin still names the site that started it.
+		// without an Origin still names the site that started it. Opening a page
+		// from a link in another app is the one cross-site case that is allowed.
 		if site := r.Header.Get("Sec-Fetch-Site"); site == "cross-site" || site == "same-site" {
-			http.Error(w, "cross-site request refused", http.StatusForbidden)
-			return
+			if !opensPage(r) {
+				http.Error(w, "cross-site request refused", http.StatusForbidden)
+				return
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// opensPage reports whether the browser is opening a document rather than
+// asking for its content: a Harbor link pasted into Slack, Teams, or a mail
+// client is a cross-site top-level navigation. Letting it through exposes
+// nothing — the initiating app cannot read the response, and the Host check
+// already rules out the rebinding read. The exemption is GET/HEAD only, so a
+// cross-site form POST stays refused.
+func opensPage(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return r.Header.Get("Sec-Fetch-Mode") == "navigate" && r.Header.Get("Sec-Fetch-Dest") == "document"
 }
 
 // loopbackHost reports whether a Host header names this machine's loopback

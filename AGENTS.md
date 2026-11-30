@@ -20,8 +20,9 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/server/` — `NewMux(store, dataDir, devCSS)` HTTP handler (the testable
   seam). It returns the route table wrapped in `guard`, which refuses a request
   whose Host is not loopback (DNS rebinding) or whose Origin / Sec-Fetch-Site is
-  not the dashboard's own (cross-site writes). The wrapper sits outside the
-  routes, so a route added later is guarded without a second check.
+  not the dashboard's own (cross-site writes). A cross-site page load still
+  opens, so a Harbor link works when someone pastes it into Slack. The wrapper
+  sits outside the routes, so a route added later is guarded too.
 - `internal/render/` — all HTML output.
 - `internal/db/` — SQLite via sqlx; `internal/migrate/` is goose-managed `*.sql`.
   `Store.Tx` hands a store bound to one transaction; grouped writes go through it.
