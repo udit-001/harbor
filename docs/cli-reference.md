@@ -11,13 +11,13 @@ harbor start                                 # Start in the background
 harbor start --port 9090 --no-open           # Override the port and print the URL
 harbor start --foreground                   # Keep the server attached to the terminal (-f)
 harbor start --foreground --dev-css          # Serve rebuilt CSS from disk; run from the repo root
-harbor stop                                  # Stop the running dashboard
+harbor stop                                  # Stop this library's dashboard server
 harbor dev                                   # Hot-reload Go and CSS from the repo root
 harbor dev --port 9090 --no-open
 harbor nav /page/<slug>                       # Navigate the open dashboard
 ```
 
-Open the URL printed by `harbor start`. If Harbor is already running, `start` reuses it. `--no-open` prints the URL without opening a browser; `--foreground` keeps the server attached to the terminal. `harbor init` preserves an existing database; `--force` recreates it.
+Open the URL printed by `harbor start`. If this library's server is already running, `start` reuses it. `--no-open` prints the URL without opening a browser; `--foreground` keeps the server attached to the terminal. `harbor init` preserves an existing database; `--force` recreates it, and refuses while a server still has it open.
 
 **Install:** Open the Library in Chrome and use the browser's **Install Harbor** option. Keep the same host and port: the installed app belongs to that browser origin. Harbor defaults to port `9090` and uses a fixed port rather than picking another one when it is busy. Set it with `harbor config set port <port>` or override it for a start with `--port`. The app still needs `harbor start`; if it opens to the stopped screen, it reloads when Harbor returns at the same URL.
 
@@ -139,7 +139,7 @@ harbor config set data_dir ~/my-harbor
 harbor config set port 8080
 ```
 
-The default data directory is `~/.harbor`. SQLite metadata and search live in `<data-dir>/harbor.db`; the served file lives at `<data-dir>/store/<workspace>/<slug>.<format>` (for example, `notes.markdown`). The workspace directory holds its own `assets/` files. On Linux, Harbor keeps `harbor.toml` and `server.pid` in `~/.config/harbor/` unless `XDG_CONFIG_HOME` overrides it.
+The default data directory is `~/.harbor`. A data directory is one library: its own `harbor.db`, its own `server.pid`, and its own server process. SQLite metadata and search live in `<data-dir>/harbor.db`; the served file lives at `<data-dir>/store/<workspace>/<slug>.<format>` (for example, `notes.markdown`). The workspace directory holds its own `assets/` files. Harbor keeps `harbor.toml` in `~/.config/harbor/` on Linux (or `$XDG_CONFIG_HOME/harbor/`), and each library records its running server in `<data-dir>/server.pid`, so `HARBOR_DATA_DIR` selects both the database and the server. `harbor stop` probes that record before signalling: a PID that is not this library's Harbor server is left alone.
 
 ## Migrations
 

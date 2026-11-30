@@ -31,6 +31,11 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   tear down only what that record says is Harbor's. Never `os.RemoveAll` a path a
   caller supplied; `db.AddWorkspace` inserts a row for tests and does no
   filesystem work.
+- `internal/serverid/` — the **server identity**. `DataDir` is the one resolution of
+  the library (env, config file, default); the pidfile is `<data-dir>/server.pid`,
+  so one library has one server. `Stop` probes `/api/ready` and signals only the
+  PID that answers as that server. Nothing else writes a pidfile or signals a
+  server PID.
 - `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream

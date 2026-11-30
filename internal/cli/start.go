@@ -1,10 +1,7 @@
 package cli
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"strconv"
@@ -14,11 +11,15 @@ import (
 	"github.com/udit-001/harbor/internal/config"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/server"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/urls"
 	"github.com/udit-001/harbor/internal/version"
 )
 
-func startDaemon(port int) (*exec.Cmd, error) {
+// startDaemon re-execs this binary as the background server for dataDir. The
+// library is passed explicitly so the child serves exactly what the parent
+// resolved, and records the same pidfile the parent will look for.
+func startDaemon(port int, dataDir string) (*exec.Cmd, error) {
 	args := []string{
 		os.Args[0], "start",
 		"--port", strconv.Itoa(port),
@@ -29,10 +30,7 @@ func startDaemon(port int) (*exec.Cmd, error) {
 	c.Stdin = nil
 	c.Stdout = nil
 	c.Stderr = nil
-	// Propagate the resolved data dir to the daemon child explicitly, so it
-	// opens the same database the invoking CLI used — resilient to HOME/XDG
-	// differences between the parent shell and the re-exec'd child.
-	c.Env = append(os.Environ(), "HARBOR_DATA_DIR="+resolveDataDir())
+	c.Env = append(os.Environ(), "HARBOR_DATA_DIR="+dataDir)
 	detachDaemon(c)
 	if err := c.Start(); err != nil {
 		return nil, err
@@ -56,7 +54,8 @@ var startCmd = &cobra.Command{
 	Short: "Start the web UI dashboard",
 	Long: `Start a local web server with a read-only dashboard.
 
-If a server is already running, prints its URL and returns.
+Each library (data directory) has its own server and its own pidfile. If the
+server for this library is already running, prints its URL and returns.
 Otherwise, starts the server in the background and prints the URL.
 
 The dashboard opens on the current workspace if one is set,
@@ -68,18 +67,19 @@ Examples:
   harbor start --foreground`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
+		dataDir := serverid.DataDir()
 		s := mustStore(cmd)
 		port := resolvePort(cmd)
 
-		// Check if server is already running
-		if info, err := readPidFile(); err == nil && isServerRunning(*info) {
-			url := dashboardURL(s, info.Port)
+		// Reuse the server already serving this library, and only this one.
+		if id, ok := serverid.Current(dataDir); ok && id.Running() {
+			url := dashboardURL(s, id.Port)
 			if jsonEnabled(cmd) {
-				printJSON(map[string]any{"url": url, "running": true, "port": info.Port})
+				printJSON(map[string]any{"url": url, "running": true, "port": id.Port, "dataDir": dataDir})
 				return nil
 			}
 			fmt.Println()
-			fmt.Printf("  Harbor dashboard already running (%s)\n", version.DisplayVersion())
+			fmt.Printf("  Harbor dashboard already running for %s (%s)\n", dataDir, version.DisplayVersion())
 			fmt.Printf("  %s\n", url)
 			fmt.Println()
 			return nil
@@ -87,23 +87,24 @@ Examples:
 
 		background := startFlags.background && !startFlags.foreground
 		if background && !startFlags.daemon {
-			c, err := startDaemon(port)
+			c, err := startDaemon(port, dataDir)
 			if err != nil {
 				return fmt.Errorf("failed to start background server: %w", err)
 			}
 
-			info := pidInfo{Port: port, PID: c.Process.Pid}
-			if err := waitForServer(info, daemonReadyTimeout); err != nil {
+			id := serverid.Identity{DataDir: dataDir, Port: port, PID: c.Process.Pid}
+			if err := id.Wait(daemonReadyTimeout); err != nil {
 				return fmt.Errorf("background server failed to come up: %w", err)
 			}
 
 			url := dashboardURL(s, port)
 			if jsonEnabled(cmd) {
-				printJSON(map[string]any{"url": url, "running": true, "port": port})
+				printJSON(map[string]any{"url": url, "running": true, "port": port, "pid": c.Process.Pid, "dataDir": dataDir})
 				return nil
 			}
 			fmt.Println()
 			fmt.Printf("  Harbor server started in background (%s, PID: %d)\n", version.DisplayVersion(), c.Process.Pid)
+			fmt.Printf("  Library: %s\n", dataDir)
 			fmt.Printf("  %s\n", url)
 			fmt.Println()
 			return nil
@@ -115,17 +116,22 @@ Examples:
 			fmt.Println()
 		}
 
-		return server.Start(server.Config{
+		self := serverid.Identity{DataDir: dataDir, Port: port, PID: os.Getpid()}
+		err := server.Start(server.Config{
 			Port:    port,
 			DB:      s,
-			DataDir: resolveDataDir(),
+			DataDir: dataDir,
 			NoOpen:  startFlags.noOpen,
 			Silent:  startFlags.daemon,
 			DevCSS:  startFlags.devCSS,
 			OnListen: func() error {
-				return writePidFile(pidInfo{Port: port, PID: os.Getpid()})
+				return serverid.Write(self)
 			},
 		})
+		// A clean shutdown leaves no record behind, so a later start, stop, or
+		// upgrade never mistakes this library's dead server for a live one.
+		_ = serverid.Clear(self)
+		return err
 	},
 }
 
@@ -154,84 +160,7 @@ func init() {
 	startCmd.Flags().MarkHidden("daemon")
 }
 
-// pidInfo represents the server.pid file content.
-type pidInfo struct {
-	Port int `json:"port"`
-	PID  int `json:"pid"`
-}
-
-func readPidFile() (*pidInfo, error) {
-	pidPath := config.PidPath()
-	data, err := os.ReadFile(pidPath)
-	if err != nil {
-		return nil, err
-	}
-	var info pidInfo
-	if err := json.Unmarshal(data, &info); err != nil {
-		return nil, err
-	}
-	return &info, nil
-}
-
-func writePidFile(info pidInfo) error {
-	if err := os.MkdirAll(config.ConfigDir(), 0o755); err != nil {
-		return err
-	}
-	data, err := json.Marshal(info)
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(config.PidPath(), data, 0o644)
-}
-
 const daemonReadyTimeout = 5 * time.Second
-
-var readinessClient = &http.Client{
-	Timeout: 250 * time.Millisecond,
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
-
-func waitForServer(info pidInfo, timeout time.Duration) error {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		ready, err := probeServer(ctx, info)
-		if err == nil {
-			if ready {
-				return nil
-			}
-			return fmt.Errorf("port %d is in use by another server; choose a different port with --port", info.Port)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("Harbor did not respond on port %d within %s: %w", info.Port, timeout, err)
-		case <-ticker.C:
-		}
-	}
-}
-
-func isServerRunning(info pidInfo) bool {
-	ready, err := probeServer(context.Background(), info)
-	return err == nil && ready
-}
-
-func probeServer(ctx context.Context, info pidInfo) (bool, error) {
-	url := fmt.Sprintf("http://127.0.0.1:%d%s", info.Port, server.ReadyPath)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return false, err
-	}
-	resp, err := readinessClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusNoContent && resp.Header.Get(server.ReadyPIDHeader) == strconv.Itoa(info.PID), nil
-}
 
 // dashboardURL returns the URL for the dashboard, preferring the current workspace.
 func dashboardURL(s *db.Store, port int) string {

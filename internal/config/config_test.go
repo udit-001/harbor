@@ -90,11 +90,6 @@ func TestPaths(t *testing.T) {
 		t.Fatalf("Path() should end with harbor.toml: %s", p)
 	}
 
-	pp := PidPath()
-	if filepath.Base(pp) != "server.pid" {
-		t.Fatalf("PidPath() should end with server.pid: %s", pp)
-	}
-
 	cd := ConfigDir()
 	if filepath.Base(cd) != "harbor" {
 		t.Fatalf("ConfigDir() should end with harbor: %s", cd)

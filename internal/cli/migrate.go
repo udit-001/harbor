@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
 	migrateutil "github.com/udit-001/harbor/internal/migrate"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 var migrateCmd = &cobra.Command{
@@ -38,7 +39,7 @@ var migrateUpCmd = &cobra.Command{
 	Short: "Apply all pending migrations",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		rawDB, err := db.OpenRaw(filepath.Join(resolveDataDir(), "harbor.db"))
+		rawDB, err := db.OpenRaw(filepath.Join(serverid.DataDir(), "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -60,7 +61,7 @@ var migrateDownCmd = &cobra.Command{
 	Short: "Roll back the most recent migration",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		rawDB, err := db.OpenRaw(filepath.Join(resolveDataDir(), "harbor.db"))
+		rawDB, err := db.OpenRaw(filepath.Join(serverid.DataDir(), "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -87,7 +88,7 @@ var migrateUpToCmd = &cobra.Command{
 			return fmt.Errorf("invalid version: %s", args[0])
 		}
 
-		rawDB, err := db.OpenRaw(filepath.Join(resolveDataDir(), "harbor.db"))
+		rawDB, err := db.OpenRaw(filepath.Join(serverid.DataDir(), "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -114,7 +115,7 @@ var migrateDownToCmd = &cobra.Command{
 			return fmt.Errorf("invalid version: %s", args[0])
 		}
 
-		rawDB, err := db.OpenRaw(filepath.Join(resolveDataDir(), "harbor.db"))
+		rawDB, err := db.OpenRaw(filepath.Join(serverid.DataDir(), "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}
@@ -136,7 +137,7 @@ var migrateStatusCmd = &cobra.Command{
 	Short: "Show migration status",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		rawDB, err := db.OpenRaw(filepath.Join(resolveDataDir(), "harbor.db"))
+		rawDB, err := db.OpenRaw(filepath.Join(serverid.DataDir(), "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w", err)
 		}

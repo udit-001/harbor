@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/config"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 var initCmd = &cobra.Command{
@@ -16,7 +17,7 @@ var initCmd = &cobra.Command{
 	Long: `Set up harbor on this machine.
 
 Creates the config file (harbor.toml) and SQLite database in your
-data directory (default ~/.harbor).
+data directory (default ~/.harbor, or HARBOR_DATA_DIR when set).
 
 This command is idempotent: if everything already exists it is left
 untouched (use --force to recreate the database). Workspaces are
@@ -28,6 +29,9 @@ Examples:
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		force, _ := cmd.Flags().GetBool("force")
+		// Resolve through the shared resolver so init always writes the library
+		// the rest of the CLI reads — an env override included.
+		dataDir := serverid.DataDir()
 
 		// Step 1: ensure config file exists
 		cfg, err := config.Load()
@@ -43,11 +47,17 @@ Examples:
 		} else {
 			fmt.Printf("  • Config exists: %s\n", config.Path())
 		}
+		fmt.Printf("  • Data directory: %s\n", dataDir)
 
 		// Step 2: ensure data directory and database exist
-		dbPath := filepath.Join(cfg.DataDir, "harbor.db")
+		dbPath := filepath.Join(dataDir, "harbor.db")
 		if _, statErr := os.Stat(dbPath); statErr == nil {
 			if force {
+				// A live server holds this database open; deleting it would
+				// leave it writing to an unlinked file.
+				if id, ok := serverid.Current(dataDir); ok && id.Running() {
+					return fmt.Errorf("server (PID %d) is still serving %s: run 'harbor stop' before --force", id.PID, dataDir)
+				}
 				for _, suffix := range []string{"", "-wal", "-shm"} {
 					if err := os.Remove(dbPath + suffix); err != nil && !os.IsNotExist(err) {
 						return fmt.Errorf("remove existing database: %w", err)

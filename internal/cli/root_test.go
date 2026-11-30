@@ -6,24 +6,17 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/udit-001/harbor/internal/config"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 // TestResolveDataDirEnvOverride guards the HARB-14 fix: the daemon child must
-// resolve the same data dir the parent resolved, via HARBOR_DATA_DIR.
+// resolve the same data dir the parent resolved, via HARBOR_DATA_DIR. The
+// resolution itself lives in internal/serverid, which is what every command
+// now calls.
 func TestResolveDataDirEnvOverride(t *testing.T) {
 	t.Setenv("HARBOR_DATA_DIR", "/tmp/override-harbor")
-	if got := resolveDataDir(); got != "/tmp/override-harbor" {
-		t.Fatalf("resolveDataDir = %q, want the HARBOR_DATA_DIR override", got)
-	}
-}
-
-func TestResolveDataDirClearsAfterEnvUnset(t *testing.T) {
-	// Without the env override, resolution falls back to config/default — and
-	// must NOT remember the previous env value (no accidental leak).
-	t.Setenv("HARBOR_DATA_DIR", "")
-	if got := resolveDataDir(); got == "" {
-		t.Fatalf("resolveDataDir must never return empty")
+	if got := serverid.DataDir(); got != "/tmp/override-harbor" {
+		t.Fatalf("DataDir = %q, want the HARBOR_DATA_DIR override", got)
 	}
 }
 
@@ -32,17 +25,16 @@ func TestStopDoesNotOpenDatabase(t *testing.T) {
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", dir)
 	t.Setenv("APPDATA", dir)
-	pidPath := config.PidPath()
-	if rel, err := filepath.Rel(dir, pidPath); err != nil || !filepath.IsLocal(rel) {
-		t.Fatalf("refusing to run stop with a PID file outside the test directory: %s", pidPath)
-	}
 
-	// A regular file makes any attempt to open the database fail.
+	// A regular file makes both the database open and the pidfile read fail.
 	bogus := filepath.Join(dir, "data")
 	if err := os.WriteFile(bogus, []byte("not a directory"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HARBOR_DATA_DIR", bogus)
+	if pidFile := serverid.PidFile(serverid.DataDir()); filepath.Dir(pidFile) != bogus {
+		t.Fatalf("stop must read the pidfile inside the resolved library, got %s", pidFile)
+	}
 
 	root := newRootForTest()
 	root.SetArgs([]string{"stop"})

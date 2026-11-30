@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/workspaces"
 )
 
@@ -36,7 +37,7 @@ func createTestWorkspace(t *testing.T, store *db.Store, name, topic, description
 	if os.Getenv("HARBOR_DATA_DIR") == "" {
 		t.Setenv("HARBOR_DATA_DIR", t.TempDir())
 	}
-	return workspaces.New(store, resolveDataDir()).Create(workspaces.Create{
+	return workspaces.New(store, serverid.DataDir()).Create(workspaces.Create{
 		DisplayName: name,
 		Topic:       topic,
 		Description: description,

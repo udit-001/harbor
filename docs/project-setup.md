@@ -13,7 +13,7 @@ go build -o bin/harbor ./cmd/harbor
 
 The Go-only build uses the committed stylesheet and generated Go templates. Verify the printed URL opens the Library. Use `Ctrl+C` to stop the foreground server. Run the remaining commands from the repository root.
 
-**Isolate a test run:** Use a scratch data directory (`HARBOR_DATA_DIR`), a separate config directory (`XDG_CONFIG_HOME` on Linux), and an unused `--port`. The config directory holds the PID file; a separate data directory alone can still make `start` reuse your daily daemon.
+**Isolate a test run:** Use a scratch data directory (`HARBOR_DATA_DIR`), a separate config directory (`XDG_CONFIG_HOME` on Linux), and an unused `--port`. A data directory is a library with its own pidfile, so a scratch `HARBOR_DATA_DIR` isolates its server too.
 
 If you're updating an already installed daemon, build first, stop it with `harbor stop`, replace the binary on `PATH`, then start it again. Check `harbor version` and the URL printed by `harbor start`; compiling `bin/harbor` alone doesn't replace the installed binary or the running process.
 

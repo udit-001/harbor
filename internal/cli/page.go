@@ -12,6 +12,7 @@ import (
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/extract"
 	"github.com/udit-001/harbor/internal/pages"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 // Managed-store layout and the stage→commit invariant live in
@@ -103,7 +104,7 @@ Examples:
 			tags, _ = cmd.Flags().GetStringArray("tag")
 		}
 
-		page, err := pages.NewWriter(s, resolveDataDir()).Create(pages.Create{
+		page, err := pages.NewWriter(s, serverid.DataDir()).Create(pages.Create{
 			Workspace:   wsRow,
 			Title:       title,
 			Description: description,
@@ -117,7 +118,7 @@ Examples:
 			return pageWriteError(err)
 		}
 		notifyPage(workspaceName, page.Slug)
-		managedPath := artifacts.Path(resolveDataDir(), workspaceName, page.Slug, page.Format)
+		managedPath := artifacts.Path(serverid.DataDir(), workspaceName, page.Slug, page.Format)
 
 		if jsonEnabled(cmd) {
 			return printPageJSON(s, page)
@@ -278,7 +279,7 @@ Examples:
 			content = &pages.Content{Source: filePath, Format: format, Data: data}
 		}
 
-		updated, err := pages.NewWriter(s, resolveDataDir()).Update(pages.Update{
+		updated, err := pages.NewWriter(s, serverid.DataDir()).Update(pages.Update{
 			Slug:        slug,
 			Title:       title,
 			Description: description,
@@ -326,7 +327,7 @@ Examples:
 		if err := s.DeletePage(slug); err != nil {
 			return formatError("failed to delete page", err)
 		}
-		_ = os.Remove(artifacts.Path(resolveDataDir(), ws.Name, slug, page.Format)) // best-effort file cleanup
+		_ = os.Remove(artifacts.Path(serverid.DataDir(), ws.Name, slug, page.Format)) // best-effort file cleanup
 		notifyPage(ws.Name, slug)
 
 		if jsonEnabled(cmd) {
@@ -395,7 +396,7 @@ func printPageJSON(s *db.Store, page db.Page, tags ...db.Tag) error {
 func pageMap(p db.Page, workspace string, tags []db.Tag) map[string]any {
 	return map[string]any{
 		"slug":        p.Slug,
-		"managedPath": artifacts.Path(resolveDataDir(), workspace, p.Slug, p.Format),
+		"managedPath": artifacts.Path(serverid.DataDir(), workspace, p.Slug, p.Format),
 		"title":       p.Title,
 		"workspace":   workspace,
 		"format":      p.Format,

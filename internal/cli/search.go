@@ -8,6 +8,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/pages"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 var searchCmd = &cobra.Command{
@@ -97,7 +98,7 @@ func runRebuildIndex(cmd *cobra.Command, s *db.Store) error {
 		BodyChars int    `json:"bodyChars,omitempty"`
 	}
 	results := make([]result, 0, len(needs))
-	writer := pages.NewWriter(s, resolveDataDir())
+	writer := pages.NewWriter(s, serverid.DataDir())
 	for _, p := range needs {
 		r := result{Slug: p.Slug}
 		chars, err := writer.Reindex(p.Slug)

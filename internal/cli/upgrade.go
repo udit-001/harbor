@@ -1,14 +1,14 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"strconv"
 	"strings"
-	"syscall"
 
 	"github.com/spf13/cobra"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/version"
 )
 
@@ -28,7 +28,7 @@ var upgradeCmd = &cobra.Command{
 
 This compiles from source — no binary download.
 
-If the server is running, it will be stopped before the upgrade and
+If this library's server is running, it is stopped before the upgrade and
 restarted afterwards.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -61,25 +61,21 @@ restarted afterwards.`,
 			return nil
 		}
 
-		var serverInfo *pidInfo
-		if info, err := readPidFile(); err == nil && isServerRunning(*info) {
-			serverInfo = info
-			fmt.Printf("  Stopping server (PID %d)...\n", info.PID)
-			proc, err := os.FindProcess(info.PID)
-			if err != nil {
-				fmt.Printf("  Warning: could not find server process: %v\n", err)
-				fmt.Printf("  Please stop it manually and re-run upgrade.\n")
-				fmt.Println()
-				return nil
-			}
-			if err := proc.Signal(syscall.SIGINT); err != nil {
-				fmt.Printf("  Warning: could not stop server: %v\n", err)
-				fmt.Printf("  Please stop it manually and re-run upgrade.\n")
-				fmt.Println()
-				return nil
-			}
-			cleanupPidFile()
-			fmt.Printf("  Server stopped.\n")
+		// Stop this library's server through the shared identity module: it
+		// probes before signalling, and it knows the platform's stop path
+		// (SIGINT on Unix, taskkill on Windows, where a running binary would
+		// otherwise lock the rebuild).
+		dataDir := serverid.DataDir()
+		var serverInfo *serverid.Identity
+		info, err := serverid.Stop(dataDir)
+		switch {
+		case err == nil:
+			serverInfo = &info
+			fmt.Printf("  Stopped server (PID %d, library %s)\n", info.PID, dataDir)
+		case errors.Is(err, serverid.ErrNotRunning):
+			// Nothing was running; carry on with the install.
+		default:
+			return fmt.Errorf("stop the running server first: %w", err)
 		}
 
 		module := fmt.Sprintf("github.com/udit-001/harbor/cmd/harbor@%s", latest)
@@ -95,7 +91,7 @@ restarted afterwards.`,
 
 		if serverInfo != nil {
 			fmt.Printf("  Restarting server...\n")
-			rc, err := startDaemon(serverInfo.Port)
+			rc, err := startDaemon(serverInfo.Port, dataDir)
 			if err != nil {
 				fmt.Printf("  Warning: could not restart server: %v\n", err)
 				fmt.Printf("  Run 'harbor start' manually.\n")

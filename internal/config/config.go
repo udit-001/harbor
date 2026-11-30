@@ -40,10 +40,6 @@ func Path() string {
 	return filepath.Join(ConfigDir(), "harbor.toml")
 }
 
-func PidPath() string {
-	return filepath.Join(ConfigDir(), "server.pid")
-}
-
 func LogPath() string {
 	return filepath.Join(ConfigDir(), "server.log")
 }

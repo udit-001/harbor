@@ -10,6 +10,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/workspaces"
 )
 
@@ -59,7 +60,7 @@ Examples:
 
 		// The lifecycle module owns the teardown: the row, the managed store,
 		// and the workspace folder only when harbor created it.
-		deleted, err := workspaces.New(s, resolveDataDir()).Delete(ws.Name)
+		deleted, err := workspaces.New(s, serverid.DataDir()).Delete(ws.Name)
 		if err != nil {
 			return err
 		}

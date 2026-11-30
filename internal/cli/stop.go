@@ -1,80 +1,56 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
-	"os"
 
 	"github.com/spf13/cobra"
-	"github.com/udit-001/harbor/internal/config"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 var stopCmd = &cobra.Command{
 	Use:   "stop",
-	Short: "Stop the running web UI dashboard server",
-	Long: `Stop the local Harbor web server if one is running.
+	Short: "Stop the running dashboard server",
+	Long: `Stop this library's dashboard server.
 
-Reads the server PID file, sends a graceful
-shutdown signal (SIGINT) to the server process, and cleans up
-the PID file.
+Each library (data directory) records its own server, so this stops only the
+server serving the library this command resolves. The recorded PID is probed
+first: a process that is not this library's Harbor server is left running.
 
 Examples:
-  harbor stop`,
+  harbor stop
+  HARBOR_DATA_DIR=~/labs harbor stop`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		info, err := readPidFile()
-		if err != nil {
+		dataDir := serverid.DataDir()
+
+		id, err := serverid.Stop(dataDir)
+		switch {
+		case err == nil:
 			if jsonEnabled(cmd) {
-				printJSON(map[string]any{"running": false, "message": "no server running"})
+				printJSON(map[string]any{"running": false, "message": "server stopped", "pid": id.PID, "dataDir": dataDir})
 				return nil
 			}
 			fmt.Println()
-			fmt.Println("  No running Harbor server found")
+			fmt.Printf("  Harbor server stopped (PID %d)\n", id.PID)
+			fmt.Printf("  Library: %s\n", dataDir)
 			fmt.Println()
 			return nil
-		}
 
-		proc, err := os.FindProcess(info.PID)
-		if err != nil {
-			// Process doesn't exist; clean up stale PID file
-			cleanupPidFile()
+		case errors.Is(err, serverid.ErrNotRunning):
 			if jsonEnabled(cmd) {
-				printJSON(map[string]any{"running": false, "message": "stale PID file cleaned up"})
+				printJSON(map[string]any{"running": false, "message": "no server running", "dataDir": dataDir})
 				return nil
 			}
 			fmt.Println()
-			fmt.Println("  No running Harbor server found (stale PID file cleaned up)")
+			fmt.Printf("  No running Harbor server for %s\n", dataDir)
 			fmt.Println()
 			return nil
-		}
 
-		if err := stopProcess(proc); err != nil {
-			// Process already dead; clean up stale PID file
-			cleanupPidFile()
-			if jsonEnabled(cmd) {
-				printJSON(map[string]any{"running": false, "message": "server already stopped"})
-				return nil
-			}
-			fmt.Println()
-			fmt.Println("  Harbor server already stopped (stale PID file cleaned up)")
-			fmt.Println()
-			return nil
+		default:
+			return err
 		}
-
-		cleanupPidFile()
-
-		if jsonEnabled(cmd) {
-			printJSON(map[string]any{"running": false, "message": "server stopped"})
-			return nil
-		}
-		fmt.Println()
-		fmt.Println("  Harbor server stopped")
-		fmt.Println()
-		return nil
 	},
-}
-
-func cleanupPidFile() {
-	os.Remove(config.PidPath())
 }
 
 func init() {

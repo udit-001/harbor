@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 // runWithStoreErr is like runWithStore but returns the error instead of
@@ -82,7 +83,7 @@ func TestPageAddImportRoundTrip(t *testing.T) {
 
 	// Managed copy landed in the sandboxed store, and body text was extracted
 	// from it (script content must NOT leak into the FTS body).
-	managed := artifacts.Path(resolveDataDir(), "ws", "totals-chart", "html")
+	managed := artifacts.Path(serverid.DataDir(), "ws", "totals-chart", "html")
 	if _, err := os.Stat(managed); err != nil {
 		t.Fatalf("managed file not written at %s: %v", managed, err)
 	}
@@ -233,7 +234,7 @@ func TestPageUpdateFileReplacesContent(t *testing.T) {
 	_ = runWithStore(t, []string{"page", "add", old, "--workspace", "ws",
 		"--title", "totals chart", "--description", "a chart"}, store)
 
-	managed := artifacts.Path(resolveDataDir(), "ws", "totals-chart", "html")
+	managed := artifacts.Path(serverid.DataDir(), "ws", "totals-chart", "html")
 	data, err := os.ReadFile(managed)
 	if err != nil {
 		t.Fatalf("managed file missing after add: %v", err)
@@ -394,7 +395,7 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 	}
 
 	// Managed file replaced with new content.
-	managed := artifacts.Path(resolveDataDir(), "ws", "totals-chart", "html")
+	managed := artifacts.Path(serverid.DataDir(), "ws", "totals-chart", "html")
 	data, err := os.ReadFile(managed)
 	if err != nil {
 		t.Fatalf("managed file missing after combo update: %v", err)
@@ -448,7 +449,7 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 		t.Fatalf("clash error should name the page and the update command: %s", msg)
 	}
 
-	managed := artifacts.Path(resolveDataDir(), "ws-a", "totals-chart", "html")
+	managed := artifacts.Path(serverid.DataDir(), "ws-a", "totals-chart", "html")
 	data, rerr := os.ReadFile(managed)
 	if rerr != nil {
 		t.Fatalf("read served file: %v", rerr)
@@ -456,7 +457,7 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	if !strings.Contains(string(data), "alpha original") {
 		t.Fatalf("rejected import replaced the served file:\n%s", data)
 	}
-	if _, serr := os.Stat(artifacts.Path(resolveDataDir(), "ws-b", "totals-chart", "html")); !os.IsNotExist(serr) {
+	if _, serr := os.Stat(artifacts.Path(serverid.DataDir(), "ws-b", "totals-chart", "html")); !os.IsNotExist(serr) {
 		t.Fatalf("rejected import left a file for an unrecorded page: %v", serr)
 	}
 	if got := runWithStore(t, []string{"page", "list", "--search", "alpha"}, store); !strings.Contains(got, "totals-chart") {

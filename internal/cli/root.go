@@ -11,29 +11,13 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/config"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/version"
 )
 
-// resolveDataDir returns the data directory. An explicit HARBOR_DATA_DIR env
-// override wins (used to propagate the resolved dir from `harbor start` to its
-// daemon child, so both open the same database regardless of HOME/XDG), then
-// the config file's data_dir, then the default.
-func resolveDataDir() string {
-	if d := os.Getenv("HARBOR_DATA_DIR"); d != "" {
-		return d
-	}
-	cfg, err := config.Load()
-	if err != nil {
-		return config.DefaultDataDir()
-	}
-	if cfg != nil && cfg.DataDir != "" {
-		return cfg.DataDir
-	}
-	return config.DefaultDataDir()
-}
-
+// defaultWorkspacesDir is the workspaces folder inside the resolved library.
 func defaultWorkspacesDir() string {
-	return filepath.Join(resolveDataDir(), "workspaces")
+	return filepath.Join(serverid.DataDir(), "workspaces")
 }
 
 // jsonEnabled reports whether --json was provided for this command run. The
@@ -100,7 +84,7 @@ without needing --workspace.`,
 				}
 			}
 		}
-		dataDir := resolveDataDir()
+		dataDir := serverid.DataDir()
 		s, err := db.Open(filepath.Join(dataDir, "harbor.db"))
 		if err != nil {
 			return fmt.Errorf("open database: %w\n\n  Run 'harbor init' to set up harbor", err)

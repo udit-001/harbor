@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/udit-001/harbor/internal/serverid"
 )
 
 // notifyServer tells the running dashboard that a mutation happened, so
@@ -69,16 +71,12 @@ func notifyServerFull(topic, typ, pageType string, seq int, slug string) {
 	resp.Body.Close()
 }
 
-// runningServerPort reads the pidfile and returns the port of a running
-// dashboard server, or (0, false) if none is running / pidfile missing
-// / server not actually listening.
+// runningServerPort returns the port of this library's dashboard server, or
+// (0, false) when none is recorded or the recorded one does not answer.
 func runningServerPort() (int, bool) {
-	info, err := readPidFile()
-	if err != nil {
+	id, ok := serverid.Current(serverid.DataDir())
+	if !ok || !id.Running() {
 		return 0, false
 	}
-	if !isServerRunning(*info) {
-		return 0, false
-	}
-	return info.Port, true
+	return id.Port, true
 }

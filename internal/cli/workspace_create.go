@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+	"github.com/udit-001/harbor/internal/serverid"
 	"github.com/udit-001/harbor/internal/workspaces"
 )
 
@@ -34,7 +35,7 @@ Examples:
 		// The lifecycle module owns the folder: it resolves the absolute path,
 		// creates only what is missing, and records whether harbor made the
 		// folder. The CLI only prints what came back.
-		ws, err := workspaces.New(s, resolveDataDir()).Create(workspaces.Create{
+		ws, err := workspaces.New(s, serverid.DataDir()).Create(workspaces.Create{
 			DisplayName: args[0],
 			Topic:       topic,
 			Description: description,
