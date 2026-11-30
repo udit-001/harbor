@@ -26,3 +26,35 @@ func TestSearchAPIToleratesPunctuation(t *testing.T) {
 		}
 	}
 }
+
+// TestLibraryFirstPaintNarrowsBySearch is the regression test for a search box
+// that only worked after the client script loaded: the server-rendered library
+// read the query for the browser filter but never passed it to the index, so
+// first paint showed every page.
+func TestLibraryFirstPaintNarrowsBySearch(t *testing.T) {
+	env := newTestEnv(t)
+	wsID := env.workspaceID(t)
+	for title, body := range map[string]string{
+		"Alpha Page": "quarterly totals across regions",
+		"Beta Page":  "unrelated words only",
+	} {
+		if _, err := env.store.CreatePage(wsID, title, "", "", "", "html", "", body, nil); err != nil {
+			t.Fatalf("seed %q: %v", title, err)
+		}
+	}
+
+	rec := env.get(t, "/?q=quarterly")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /?q=quarterly = %d, want 200", rec.Code)
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "/page/alpha-page") {
+		t.Errorf("first paint lost the matching page")
+	}
+	if strings.Contains(body, "/page/beta-page") {
+		t.Errorf("first paint ignored ?q= and listed every page")
+	}
+	if !strings.Contains(body, "1 pages") {
+		t.Errorf("first paint count does not reflect the search")
+	}
+}

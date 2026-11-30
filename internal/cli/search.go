@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
@@ -41,7 +42,7 @@ Examples:
 		if rebuild {
 			return runRebuildIndex(cmd, s)
 		}
-		if len(args) == 0 {
+		if len(args) == 0 || strings.TrimSpace(args[0]) == "" {
 			return fmt.Errorf("a search query is required (or pass --rebuild-index to rebuild)\n  harbor search \"<query>\"")
 		}
 
@@ -141,8 +142,8 @@ func runRebuildIndex(cmd *cobra.Command, s *db.Store) error {
 
 func init() {
 	rootCmd.AddCommand(searchCmd)
-	searchCmd.Flags().Bool("rebuild-index", false, "Re-harvest body text for pages missing it")
-	searchCmd.Flags().Bool("force", false, "With --rebuild-index: clear body_text first, re-index everything")
+	searchCmd.Flags().Bool("rebuild-index", false, "Re-derive page text that came from an older extraction")
+	searchCmd.Flags().Bool("force", false, "With --rebuild-index: re-derive the whole library")
 	searchCmd.Flags().String("status", "", "Filter by status: draft, published, archived")
 	searchCmd.Flags().String("workspace", "", "Filter by workspace name")
 	searchCmd.Flags().String("tag", "", "Filter by tag name")

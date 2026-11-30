@@ -74,12 +74,14 @@ func TestListPagesWithoutQueryListsEverything(t *testing.T) {
 	ws := seedWorkspace(t, s, "plain")
 	seedSearchPage(t, s, ws.Workspace().ID, "Real Page", "actual words here")
 
-	pages, err := s.ListPages(PageFilter{})
-	if err != nil {
-		t.Fatalf("list pages: %v", err)
-	}
-	if len(pages) != 1 {
-		t.Fatalf("unfiltered list returned %d pages, want 1", len(pages))
+	for _, q := range []string{"", "   "} {
+		pages, err := s.ListPages(PageFilter{Query: q})
+		if err != nil {
+			t.Fatalf("list pages (query %q): %v", q, err)
+		}
+		if len(pages) != 1 {
+			t.Fatalf("query %q returned %d pages, want the whole list", q, len(pages))
+		}
 	}
 }
 
@@ -91,7 +93,7 @@ func TestSearchWithoutSearchableTermsReturnsNothing(t *testing.T) {
 	ws := seedWorkspace(t, s, "empties")
 	seedSearchPage(t, s, ws.Workspace().ID, "Real Page", "actual words here")
 
-	for _, q := range []string{"   ", "***", "++", ":", `"`} {
+	for _, q := range []string{"***", "++", ":", `"`} {
 		pages, err := s.ListPages(PageFilter{Query: q})
 		if err != nil {
 			t.Errorf("search %q errored instead of returning no results: %v", q, err)

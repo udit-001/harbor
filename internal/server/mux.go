@@ -453,11 +453,15 @@ func handleUpdatePageComment(store *db.Store) http.HandlerFunc {
 	}
 }
 
+// pageFilterFromQuery reads the dashboard's whole filter off the URL, including
+// the search box. Every surface that narrows a list goes through this, so `?q=`
+// means the same thing on first paint as it does after the client takes over.
 func pageFilterFromQuery(r *http.Request) db.PageFilter {
 	return db.PageFilter{
 		Status:        r.URL.Query().Get("status"),
 		WorkspaceSlug: r.URL.Query().Get("workspace"),
 		TagName:       r.URL.Query().Get("tag"),
+		Query:         r.URL.Query().Get("q"),
 	}
 }
 

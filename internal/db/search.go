@@ -105,7 +105,9 @@ func pageWhere(filter PageFilter) (string, []any) {
 	clauses := []string{"1=1"}
 	var args []any
 
-	if filter.Query != "" {
+	// A search box with only spaces in it is an empty search box, which is what
+	// the dashboard's client-side filter already assumes.
+	if strings.TrimSpace(filter.Query) != "" {
 		match, matchArgs := pageMatch(filter.Query)
 		clauses = append(clauses, match)
 		args = append(args, matchArgs...)

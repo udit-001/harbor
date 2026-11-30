@@ -464,3 +464,14 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 		t.Fatalf("existing page lost its index entry:\n%s", got)
 	}
 }
+
+// A search for nothing is a mistake, not a request for the whole library.
+func TestSearchCommandRejectsAQueryWithNoWords(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+
+	if _, err := runWithStoreErr(t, []string{"search", "   "}, store); err == nil {
+		t.Fatal("expected an error for a whitespace-only search")
+	}
+}
