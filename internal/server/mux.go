@@ -202,6 +202,13 @@ func writePage(w http.ResponseWriter, title, activeWS string, content string) {
 	fmt.Fprint(w, render.Page(f, content))
 }
 
+// writeUnavailable renders a 500 inside the app frame, so a failed read says so
+// instead of rendering as empty content.
+func writeUnavailable(w http.ResponseWriter, message string) {
+	w.WriteHeader(http.StatusInternalServerError)
+	writePage(w, "Library unavailable", "", render.Notice("Library unavailable", message))
+}
+
 // writeNotFound renders a styled 404 page inside the app frame.
 func writeNotFound(w http.ResponseWriter, title, message string) {
 	w.WriteHeader(http.StatusNotFound)
@@ -302,7 +309,11 @@ func handleAppShell(store *db.Store) http.HandlerFunc {
 			writeNotFound(w, "Page not found", "The page you're looking for doesn't exist.")
 			return
 		}
-		data := buildLibraryData(store, r)
+		data, err := buildLibraryData(store, r)
+		if err != nil {
+			writeUnavailable(w, "The page list could not be read. The library is still there; check the server log and retry.")
+			return
+		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write([]byte(render.Library(data)))
 	}
@@ -314,9 +325,10 @@ func handleAppShell(store *db.Store) http.HandlerFunc {
 // and narrows it locally for instant feedback without reloads.
 func handlePagesJSON(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows := libraryRows(store, db.PageFilter{})
-		if rows == nil {
-			rows = []render.PageRow{}
+		rows, err := libraryRows(store, db.PageFilter{})
+		if err != nil {
+			jsonError(w, "the page list could not be read", http.StatusInternalServerError)
+			return
 		}
 		jsonResponse(w, rows)
 	}
@@ -453,10 +465,15 @@ func pageFilterFromQuery(r *http.Request) db.PageFilter {
 // ListPageRows (workspace name, tags, and open-feedback counts are all folded
 // into it — no per-page follow-ups). filter.Query, when set, narrows by the
 // same index match the CLI and API use.
-func libraryRows(store *db.Store, filter db.PageFilter) []render.PageRow {
+//
+// A read that fails returns its error. It used to return an empty slice, which
+// rendered as "0 pages": a broken index was indistinguishable from a library
+// with nothing in it, and the one state a reader needed to see was the one the
+// UI hid.
+func libraryRows(store *db.Store, filter db.PageFilter) ([]render.PageRow, error) {
 	list, err := store.ListPageRows(filter)
 	if err != nil {
-		return []render.PageRow{}
+		return nil, err
 	}
 	rows := make([]render.PageRow, 0, len(list))
 	for _, p := range list {
@@ -472,10 +489,10 @@ func libraryRows(store *db.Store, filter db.PageFilter) []render.PageRow {
 			FeedbackOpen: p.FeedbackOpen,
 		})
 	}
-	return rows
+	return rows, nil
 }
 
-func buildLibraryData(store *db.Store, r *http.Request) render.LibraryData {
+func buildLibraryData(store *db.Store, r *http.Request) (render.LibraryData, error) {
 	filter := pageFilterFromQuery(r)
 	q := r.URL.Query().Get("q")
 
@@ -499,10 +516,14 @@ func buildLibraryData(store *db.Store, r *http.Request) render.LibraryData {
 		}
 	}
 
-	data.Pages = libraryRows(store, filter)
+	pages, err := libraryRows(store, filter)
+	if err != nil {
+		return data, err
+	}
+	data.Pages = pages
 	data.Total = len(data.Pages)
 	data.HrefQuery = filterQueryString(filter, q)
-	return data
+	return data, nil
 }
 
 // filterQueryString builds the "?status=…&workspace=…&tag=…&q=…" suffix that
@@ -716,7 +737,11 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 
 		filter := pageFilterFromQuery(r)
 		q := r.URL.Query().Get("q")
-		set := libraryRows(store, filter) // ordered current set
+		set, listErr := libraryRows(store, filter) // ordered current set
+		if listErr != nil {
+			writeUnavailable(w, "The page list could not be read, so this page has no place in it. Retry once the library is readable.")
+			return
+		}
 		prevURL, nextURL := "", ""
 		wsName := ""
 		tags := []string{}

@@ -128,6 +128,10 @@ func QuizReview(d QuizReviewData) string {
 }
 func NotFound(title, message string) string { return renderComponent(notFound(title, message)) }
 
+// Notice renders a title and a sentence inside the app frame, for a state the
+// app cannot render its usual content in.
+func Notice(title, message string) string { return renderComponent(notFound(title, message)) }
+
 // workspaceMeta formats the lesson/record/ref/quiz counts for a dashboard card.
 func workspaceMeta(w WorkspaceCard) string {
 	counts := make([]string, 0, 4)
