@@ -119,7 +119,7 @@ func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	if err != nil || page.WorkspaceID != first.ID {
 		t.Fatalf("row = %+v (%v), want the first workspace's page", page, err)
 	}
-	found, err := store.SearchPages("alpha", db.PageFilter{})
+	found, err := store.ListPages(db.PageFilter{Query: "alpha"})
 	if err != nil || len(found) != 1 {
 		t.Fatalf("search for the original body = %d hits (%v), want 1", len(found), err)
 	}

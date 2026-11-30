@@ -249,7 +249,7 @@ func handleSearch(store *db.Store) http.HandlerFunc {
 			return
 		}
 
-		pages, err := store.SearchPages(q, db.PageFilter{})
+		pages, err := store.ListPages(db.PageFilter{Query: q})
 		if err != nil {
 			jsonError(w, "search failed", http.StatusInternalServerError)
 			return
@@ -314,7 +314,7 @@ func handleAppShell(store *db.Store) http.HandlerFunc {
 // and narrows it locally for instant feedback without reloads.
 func handlePagesJSON(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		rows := libraryRows(store, db.PageFilter{}, "")
+		rows := libraryRows(store, db.PageFilter{})
 		if rows == nil {
 			rows = []render.PageRow{}
 		}
@@ -451,10 +451,10 @@ func pageFilterFromQuery(r *http.Request) db.PageFilter {
 
 // libraryRows builds the render rows for a filter. One query via
 // ListPageRows (workspace name, tags, and open-feedback counts are all folded
-// into it — no per-page follow-ups). q (when set) goes through the page FTS;
-// otherwise it's a plain filtered list.
-func libraryRows(store *db.Store, filter db.PageFilter, q string) []render.PageRow {
-	list, err := store.ListPageRows(filter, q)
+// into it — no per-page follow-ups). filter.Query, when set, narrows by the
+// same index match the CLI and API use.
+func libraryRows(store *db.Store, filter db.PageFilter) []render.PageRow {
+	list, err := store.ListPageRows(filter)
 	if err != nil {
 		return []render.PageRow{}
 	}
@@ -499,7 +499,7 @@ func buildLibraryData(store *db.Store, r *http.Request) render.LibraryData {
 		}
 	}
 
-	data.Pages = libraryRows(store, filter, q)
+	data.Pages = libraryRows(store, filter)
 	data.Total = len(data.Pages)
 	data.HrefQuery = filterQueryString(filter, q)
 	return data
@@ -716,7 +716,7 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 
 		filter := pageFilterFromQuery(r)
 		q := r.URL.Query().Get("q")
-		set := libraryRows(store, filter, q) // ordered current set
+		set := libraryRows(store, filter) // ordered current set
 		prevURL, nextURL := "", ""
 		wsName := ""
 		tags := []string{}

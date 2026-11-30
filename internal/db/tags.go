@@ -2,7 +2,6 @@ package db
 
 import (
 	"fmt"
-	"strings"
 )
 
 // Tags are first-class grouping objects shared by pages (via page_tags). The
@@ -84,25 +83,4 @@ func (s *Store) DeleteTag(name string) error {
 		return fmt.Errorf("tag %q not found", name)
 	}
 	return nil
-}
-
-// ftsTermsLike builds a LIKE-based matcher over tag name + description for the
-// raw query terms (used for tag-description search). Returns a SQL fragment
-// and the args to bind, in placeholder order.
-func ftsTermsLike(query string) (string, []any) {
-	var parts []string
-	var args []any
-	for _, tok := range strings.Fields(query) {
-		tok = strings.TrimRight(tok, "*")
-		if tok == "" {
-			continue
-		}
-		parts = append(parts,
-			"(t.name LIKE ? OR t.description LIKE ?)")
-		args = append(args, "%"+tok+"%", "%"+tok+"%")
-	}
-	if len(parts) == 0 {
-		return "0", args
-	}
-	return "(" + strings.Join(parts, " OR ") + ")", args
 }

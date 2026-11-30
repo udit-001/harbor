@@ -66,14 +66,16 @@ func normalizePageFormat(format string) (string, error) {
 	}
 }
 
-// PageFilter narrows ListPages. All fields are optional: zero values mean
-// "no filter". TagName filters to pages carrying that tag by name; WorkspaceSlug
-// filters to pages in that workspace by name. Query/FTS filtering lands with
-// the search slice (HARB-5).
+// PageFilter narrows a page list. All fields are optional: zero values mean
+// "no filter". Query is the search box's text, matched against page text and
+// tag text; see search.go for what a query means. Every page list takes this
+// filter, so a search narrows by status/workspace/tag the same way a plain list
+// does, and there is one place a text match can enter a query.
 type PageFilter struct {
 	Status        string // "" = all
 	WorkspaceSlug string // "" = all
 	TagName       string // "" = all
+	Query         string // "" = no text match
 }
 
 // SlugTakenError reports that a page's slug is already in use. Slugs are
@@ -157,32 +159,12 @@ func (s *Store) PageBySlug(slug string) (Page, error) {
 	return p, nil
 }
 
-// ListPages lists pages, optionally filtered by status, workspace, and tag.
-// Results are ordered newest-updated first.
+// ListPages lists pages, optionally narrowed by filter — including by search
+// text, which is what a search returns. Results are ordered newest-updated
+// first.
 func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
-	q := "SELECT " + pageColumns + " FROM pages"
-	var args []any
-	var where []string
-
-	if filter.Status != "" {
-		where = append(where, "status = ?")
-		args = append(args, filter.Status)
-	}
-	if filter.WorkspaceSlug != "" {
-		where = append(where, "workspace_id IN (SELECT id FROM workspaces WHERE name = ?)")
-		args = append(args, filter.WorkspaceSlug)
-	}
-	if filter.TagName != "" {
-		where = append(where, "id IN (SELECT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.name = ?)")
-		args = append(args, filter.TagName)
-	}
-
-	if len(where) > 0 {
-		q += " WHERE " + strings.Join(where, " AND ")
-	}
-	q += " ORDER BY updated_at DESC"
-
-	rows, err := s.db.Query(q, args...)
+	where, args := pageWhere(filter)
+	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY p.updated_at DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -198,37 +180,10 @@ func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 // queries — visibly slow on Windows once the library grows past a few
 // hundred pages.
 //
-// q (when set) searches via the page FTS index plus tag name/description
-// LIKE, mirroring SearchPages. Results are ordered newest-updated first,
-// like ListPages.
-func (s *Store) ListPageRows(filter PageFilter, q string) ([]PageListRow, error) {
-	where := []string{"1=1"}
-	args := []any{CommentStatusOpen}
-
-	if q != "" {
-		fts := buildFTSQuery(q)
-		if fts == "" {
-			return []PageListRow{}, nil
-		}
-		tagLike, likeArgs := ftsTermsLike(q)
-		where = append(where,
-			"(p.id IN (SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?)"+
-				" OR p.id IN (SELECT DISTINCT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE "+tagLike+"))")
-		args = append(args, fts)
-		args = append(args, likeArgs...)
-	}
-	if filter.Status != "" {
-		where = append(where, "p.status = ?")
-		args = append(args, filter.Status)
-	}
-	if filter.WorkspaceSlug != "" {
-		where = append(where, "p.workspace_id IN (SELECT id FROM workspaces WHERE name = ?)")
-		args = append(args, filter.WorkspaceSlug)
-	}
-	if filter.TagName != "" {
-		where = append(where, "p.id IN (SELECT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.name = ?)")
-		args = append(args, filter.TagName)
-	}
+// filter.Query, when set, narrows by the same index match SearchPages uses —
+// one predicate, two projections. Results are ordered newest-updated first.
+func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
+	where, filterArgs := pageWhere(filter)
 
 	query := `SELECT p.slug, p.title, p.description, p.status, COALESCE(p.format, 'html'), p.updated_at,
 		COALESCE(w.name, ''),
@@ -236,9 +191,10 @@ func (s *Store) ListPageRows(filter PageFilter, q string) ([]PageListRow, error)
 		(SELECT COUNT(*) FROM comments c WHERE c.page_id = p.id AND c.status = ?)
 	FROM pages p
 	LEFT JOIN workspaces w ON w.id = p.workspace_id
-	WHERE ` + strings.Join(where, " AND ") + `
+	WHERE ` + where + `
 	ORDER BY p.updated_at DESC`
 
+	args := append([]any{CommentStatusOpen}, filterArgs...)
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
@@ -474,53 +430,4 @@ func (s *Store) TagsForPage(slug string) ([]Tag, error) {
 	}
 	defer rows.Close()
 	return scanTags(rows)
-}
-
-// SearchPages performs full-text search across page title, description,
-// context, body text, plus the descriptions of attached tags, narrowed by the
-// same filters as ListPages. A page surfaces if it matches its own text OR any
-// attached tag's name/description.
-func (s *Store) SearchPages(query string, filter PageFilter) ([]Page, error) {
-	q := buildFTSQuery(query)
-	if q == "" {
-		return []Page{}, nil
-	}
-
-	titleBody := "SELECT rowid FROM pages_fts WHERE pages_fts MATCH ?"
-
-	tagLike, likeArgs := ftsTermsLike(query)
-	tagIdsSQL := fmt.Sprintf(
-		"SELECT DISTINCT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE %s",
-		tagLike,
-	)
-
-	args := []any{q}
-	args = append(args, likeArgs...)
-
-	where := []string{"(id IN (%s) OR id IN (%s))"}
-
-	if filter.Status != "" {
-		where = append(where, "status = ?")
-		args = append(args, filter.Status)
-	}
-	if filter.WorkspaceSlug != "" {
-		where = append(where, "workspace_id IN (SELECT id FROM workspaces WHERE name = ?)")
-		args = append(args, filter.WorkspaceSlug)
-	}
-	if filter.TagName != "" {
-		where = append(where, "id IN (SELECT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.name = ?)")
-		args = append(args, filter.TagName)
-	}
-
-	combined := fmt.Sprintf(
-		"SELECT %s FROM pages WHERE %s ORDER BY updated_at DESC",
-		pageColumns,
-		fmt.Sprintf(strings.Join(where, " AND "), titleBody, tagIdsSQL),
-	)
-	rows, err := s.db.Query(combined, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return scanPages(rows)
 }

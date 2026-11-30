@@ -75,13 +75,13 @@ func TestPageCreateGetListUpdateDelete(t *testing.T) {
 	}
 
 	// Search across body text and tag descriptions.
-	if pages, err := s.SearchPages("report body", PageFilter{}); err != nil || len(pages) != 1 {
+	if pages, err := s.ListPages(PageFilter{Query: "report body"}); err != nil || len(pages) != 1 {
 		t.Fatalf("search body (expect 1): %+v, err=%v", pages, err)
 	}
-	if pages, err := s.SearchPages("money", PageFilter{}); err != nil || len(pages) != 1 {
+	if pages, err := s.ListPages(PageFilter{Query: "money"}); err != nil || len(pages) != 1 {
 		t.Fatalf("search by tag description (expect 1): %+v, err=%v", pages, err)
 	}
-	if pages, err := s.SearchPages("monthly totals", PageFilter{Status: PageStatusDraft}); err != nil || len(pages) != 1 {
+	if pages, err := s.ListPages(PageFilter{Status: PageStatusDraft, Query: "monthly totals"}); err != nil || len(pages) != 1 {
 		t.Fatalf("search by title w/ filter (expect 1): %+v, err=%v", pages, err)
 	}
 
@@ -240,7 +240,7 @@ func TestListPageRowsSingleQueryParity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rows, err := s.ListPageRows(PageFilter{}, "")
+	rows, err := s.ListPageRows(PageFilter{})
 	if err != nil {
 		t.Fatalf("ListPageRows: %v", err)
 	}
@@ -278,39 +278,38 @@ func TestListPageRowsSingleQueryParity(t *testing.T) {
 	}
 
 	// Filters.
-	st, _ := s.ListPageRows(PageFilter{Status: PageStatusPublished}, "")
+	st, _ := s.ListPageRows(PageFilter{Status: PageStatusPublished})
 	if len(st) != 2 {
 		t.Errorf("status filter: got %d, want 2", len(st))
 	}
-	wf, _ := s.ListPageRows(PageFilter{WorkspaceSlug: "health"}, "")
+	wf, _ := s.ListPageRows(PageFilter{WorkspaceSlug: "health"})
 	if len(wf) != 1 || wf[0].Slug != vitals {
 		t.Errorf("workspace filter: got %v, want [%s]", wf, vitals)
 	}
-	tf, _ := s.ListPageRows(PageFilter{TagName: "zeta"}, "")
+	tf, _ := s.ListPageRows(PageFilter{TagName: "zeta"})
 	if len(tf) != 1 || tf[0].Slug != budget {
 		t.Errorf("tag filter: got %v, want [%s]", tf, budget)
 	}
 
-	// Search parity with the old SearchPages path: same slug set, plus the
-	// derived fields the list needs.
-	oldPages, err := s.SearchPages("budget", PageFilter{})
+	// The list projection and the full-page projection agree on one match.
+	pages, err := s.ListPages(PageFilter{Query: "budget"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	sr, err := s.ListPageRows(PageFilter{}, "budget")
+	sr, err := s.ListPageRows(PageFilter{Query: "budget"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(sr) != len(oldPages) {
-		t.Fatalf("search: ListPageRows got %d, SearchPages got %d", len(sr), len(oldPages))
+	if len(sr) != len(pages) {
+		t.Fatalf("search: ListPageRows got %d rows, ListPages got %d pages", len(sr), len(pages))
 	}
-	if sr[0].Slug != oldPages[0].Slug || sr[0].Workspace != "income" || sr[0].FeedbackOpen != 2 {
+	if sr[0].Slug != pages[0].Slug || sr[0].Workspace != "income" || sr[0].FeedbackOpen != 2 {
 		t.Errorf("search row = %+v", sr[0])
 	}
 
 	// Tag-description search path (LIKE fallback): zeta's description "last
 	// tag name" matches "last" even though no page body contains it.
-	tr, err := s.ListPageRows(PageFilter{}, "last")
+	tr, err := s.ListPageRows(PageFilter{Query: "last"})
 	if err != nil {
 		t.Fatal(err)
 	}

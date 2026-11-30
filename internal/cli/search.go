@@ -42,12 +42,12 @@ Examples:
 			return fmt.Errorf("a search query is required (or pass --rebuild-index to rebuild)\n  harbor search \"<query>\"")
 		}
 
-		filter := db.PageFilter{}
+		filter := db.PageFilter{Query: args[0]}
 		filter.Status, _ = cmd.Flags().GetString("status")
 		filter.WorkspaceSlug, _ = cmd.Flags().GetString("workspace")
 		filter.TagName, _ = cmd.Flags().GetString("tag")
 
-		pages, err := s.SearchPages(args[0], filter)
+		pages, err := s.ListPages(filter)
 		if err != nil {
 			return formatError("search failed", err)
 		}

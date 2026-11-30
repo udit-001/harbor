@@ -155,14 +155,9 @@ Examples:
 		tag, _ := cmd.Flags().GetString("tag")
 		search, _ := cmd.Flags().GetString("search")
 
-		filter := db.PageFilter{Status: status, WorkspaceSlug: workspace, TagName: tag}
-		var pages []db.Page
-		var err error
-		if search != "" {
-			pages, err = s.SearchPages(search, filter)
-		} else {
-			pages, err = s.ListPages(filter)
-		}
+		pages, err := s.ListPages(db.PageFilter{
+			Status: status, WorkspaceSlug: workspace, TagName: tag, Query: search,
+		})
 		if err != nil {
 			return formatError("failed to list pages", err)
 		}
