@@ -56,17 +56,27 @@ func ArtifactFormat(source, override string) string {
 	return ""
 }
 
-// ArtifactBodyText extracts the FTS body using the resolved artifact format.
-// PDF extraction uses the source path for its parser and optional fallback.
+// ArtifactBodyText extracts the text a page contributes to the index, using the
+// resolved artifact format. This is the only function that shapes page text:
+// one path per format, every path through Sanitize, so the index cannot be
+// fed a different shape than the one tested here. Formats that carry no words
+// contribute nothing. PDF extraction uses the source path for its parser and
+// optional fallback.
 func ArtifactBodyText(source, format string, data []byte) string {
 	var text string
 	switch format {
 	case ArtifactHTML, ArtifactSVG:
-		return FromHTML(string(data))
+		text = FromHTMLFaithful(decodeText(data))
 	case ArtifactText:
 		text = decodeText(data)
 	case ArtifactMarkdown:
 		text = faithfulMarkdownText(data)
+	case ArtifactExcalidraw:
+		text = excalidrawText(data)
+	case ArtifactImage:
+		// Stored bytes of an image carry no words; the title and description
+		// are what a reader searches for.
+		return ""
 	case ArtifactPDF:
 		var err error
 		text, _, _, err = extractPDF(source)
@@ -74,11 +84,7 @@ func ArtifactBodyText(source, format string, data []byte) string {
 			return ""
 		}
 	}
-	text = Sanitize(text)
-	if strings.TrimSpace(text) == "" {
-		return ""
-	}
-	return text
+	return strings.TrimSpace(Sanitize(text))
 }
 
 // ValidArtifactFormat reports whether f is one of Harbor's artifact formats.

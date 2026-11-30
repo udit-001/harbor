@@ -89,7 +89,8 @@ func extractMarkdown(path string) (string, string, error) {
 }
 
 // faithfulMarkdownText keeps headings on their own lines and preserves blank
-// lines and fenced code. FromMarkdown strips code instead.
+// lines and fenced code, so a word that starts a code line is still a word in
+// the index and a heading never runs into the paragraph under it.
 func faithfulMarkdownText(data []byte) string {
 	src := decodeText(data)
 	var out []string
@@ -113,9 +114,9 @@ func faithfulMarkdownText(data []byte) string {
 }
 
 // FromHTMLFaithful converts HTML to plain text while keeping block elements on
-// separate lines so headings/paragraphs don't concatenate (the quirk the
-// FTS-shaped FromHTML has). Faithful for the source path; shared by the HTML
-// and EPUB extractors.
+// separate lines, so a heading never concatenates with the paragraph under it.
+// This is the one HTML-to-text path: the index and the source extractors share
+// it, so a page's body text means the same thing however it arrived.
 func FromHTMLFaithful(html string) string {
 	for _, tag := range []string{
 		"</p>", "</h1>", "</h2>", "</h3>", "</h4>", "</h5>", "</h6>",
@@ -132,9 +133,7 @@ func FromHTMLFaithful(html string) string {
 	return strings.TrimSpace(doc.Text())
 }
 
-// extractHTML converts HTML to plain text while keeping block elements on
-// separate lines so headings/paragraphs don't concatenate (the quirk the
-// FTS-shaped FromHTML has). Faithful for the source path.
+// extractHTML reads an HTML file as text, with block boundaries kept.
 func extractHTML(path string) (string, string, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
