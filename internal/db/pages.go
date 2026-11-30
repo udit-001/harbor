@@ -328,11 +328,11 @@ func (s *Store) PageCountForWorkspace(workspaceSlug string) (int, error) {
 	return count, err
 }
 
-// PagesNeedingReindex returns pages whose body_text is empty — the ones the
-// FTS index is missing body coverage for. Indexing is idempotent: rebuild
-// harvests only these, so already-indexed pages are left untouched.
-func (s *Store) PagesNeedingReindex() ([]Page, error) {
-	rows, err := s.db.Query("SELECT " + pageColumns + " FROM pages WHERE body_text = ''")
+// PagesBehindIndex returns pages whose index text was produced by a derivation
+// older than rev, or that were never indexed at all. The repair pass re-derives
+// exactly these, so a change to extraction reaches pages that already exist.
+func (s *Store) PagesBehindIndex(rev int) ([]Page, error) {
+	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages WHERE index_rev <> ? ORDER BY id", rev)
 	if err != nil {
 		return nil, err
 	}
@@ -340,11 +340,41 @@ func (s *Store) PagesNeedingReindex() ([]Page, error) {
 	return scanPages(rows)
 }
 
-// ClearPageBodies empties body_text for every page, forcing a full re-index on
-// the next rebuild. The scoped FTS trigger updates the index accordingly.
-func (s *Store) ClearPageBodies() error {
-	_, err := s.db.Exec("UPDATE pages SET body_text = ''")
-	return err
+// ReindexPage replaces a page's index text and records the derivation that
+// produced it, leaving metadata and updated_at alone: re-deriving text is a
+// repair, not an edit, so it must not reorder the library.
+func (s *Store) ReindexPage(slug, bodyText string, rev int) error {
+	res, err := s.db.Exec("UPDATE pages SET body_text = ?, index_rev = ? WHERE slug = ?", bodyText, rev, slug)
+	if err != nil {
+		return fmt.Errorf("reindex page %q: %w", slug, err)
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return fmt.Errorf("page %q not found", slug)
+	}
+	return nil
+}
+
+// SetPageIndexRev records which derivation produced a page's index text. It
+// marks the page done, not the text correct: a page whose file could not be
+// re-read keeps its previous text and still advances, so a repair pass cannot
+// loop on it.
+func (s *Store) SetPageIndexRev(slug string, rev int) error {
+	_, err := s.db.Exec("UPDATE pages SET index_rev = ? WHERE slug = ?", rev, slug)
+	if err != nil {
+		return fmt.Errorf("record index revision for %q: %w", slug, err)
+	}
+	return nil
+}
+
+// MarkAllPagesBehindIndex moves every page behind rev without touching its
+// text, so the next repair pass re-derives the whole library. The text is only
+// replaced by a successful re-derivation.
+func (s *Store) MarkAllPagesBehindIndex() error {
+	_, err := s.db.Exec("UPDATE pages SET index_rev = 0")
+	if err != nil {
+		return fmt.Errorf("mark every page for reindex: %w", err)
+	}
+	return nil
 }
 
 // PagesCountByWorkspace returns workspace name → page count, for sidebar counts.

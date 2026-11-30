@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
@@ -21,9 +22,11 @@ Search is broad — it indexes everything a page "was for" — so a future agent
 session can find a page by describing it. Narrow results with --workspace,
 --status, or --tag.
 
-Use --rebuild-index to (re)harvest body text for pages missing it (idempotent:
-pages with text are skipped), and --force with it to clear body_text first and
-re-index everything.
+Page text is derived from the stored file, and search re-derives any page whose
+text came from an older derivation before it answers, so an improved extractor
+reaches pages that already exist. --rebuild-index runs that repair on demand;
+--force re-derives the whole library. Neither throws text away: a page whose
+file cannot be read keeps the text it had.
 
 Examples:
   harbor search "income tracker dashboard"
@@ -40,6 +43,15 @@ Examples:
 		}
 		if len(args) == 0 {
 			return fmt.Errorf("a search query is required (or pass --rebuild-index to rebuild)\n  harbor search \"<query>\"")
+		}
+
+		// The index this command reads is derived text. If it was produced by an
+		// older derivation, re-derive what is behind before answering, so a
+		// search never reports missing pages that a repair would find.
+		if repair, err := pages.NewWriter(s, serverid.DataDir()).RepairIndex(); err != nil {
+			return formatError("failed to reindex pages", err)
+		} else if repair.Reindexed() > 0 {
+			fmt.Fprintf(os.Stderr, "  reindexed %d page(s)\n", repair.Reindexed())
 		}
 
 		filter := db.PageFilter{Query: args[0]}
@@ -77,53 +89,52 @@ Examples:
 	},
 }
 
+// runRebuildIndex repairs pages whose index text came from an older
+// derivation. --force moves every page behind the current derivation first, so
+// the whole library is re-derived; nothing is thrown away, a page whose file
+// cannot be re-read keeps its text.
 func runRebuildIndex(cmd *cobra.Command, s *db.Store) error {
 	force, _ := cmd.Flags().GetBool("force")
 	if force {
-		if err := s.ClearPageBodies(); err != nil {
-			return formatError("failed to clear page bodies", err)
+		if err := s.MarkAllPagesBehindIndex(); err != nil {
+			return formatError("failed to mark pages for reindex", err)
 		}
 	}
 
-	needs, err := s.PagesNeedingReindex()
+	repair, err := pages.NewWriter(s, serverid.DataDir()).RepairIndex()
 	if err != nil {
-		return formatError("failed to scan for reindex", err)
-	}
-
-	indexed, skipped := 0, 0
-	type result struct {
-		Slug      string `json:"slug"`
-		Indexed   bool   `json:"indexed"`
-		Reason    string `json:"reason,omitempty"`
-		BodyChars int    `json:"bodyChars,omitempty"`
-	}
-	results := make([]result, 0, len(needs))
-	writer := pages.NewWriter(s, serverid.DataDir())
-	for _, p := range needs {
-		r := result{Slug: p.Slug}
-		chars, err := writer.Reindex(p.Slug)
-		if err != nil {
-			r.Reason = "reindex failed"
-			if errors.Is(err, fs.ErrNotExist) {
-				r.Reason = "no managed file"
-			}
-			skipped++
-			results = append(results, r)
-			continue
-		}
-		r.Indexed = true
-		r.BodyChars = chars
-		indexed++
-		results = append(results, r)
+		return formatError("failed to reindex pages", err)
 	}
 
 	if jsonEnabled(cmd) {
-		printJSON(map[string]any{"indexed": indexed, "skipped": skipped, "pages": results})
+		type result struct {
+			Slug      string `json:"slug"`
+			Indexed   bool   `json:"indexed"`
+			Reason    string `json:"reason,omitempty"`
+			BodyChars int    `json:"bodyChars,omitempty"`
+		}
+		results := make([]result, 0, len(repair.Pages))
+		for _, p := range repair.Pages {
+			r := result{Slug: p.Slug, Indexed: p.Err == nil, BodyChars: p.Chars}
+			if p.Err != nil {
+				r.Reason = "reindex failed"
+				if errors.Is(p.Err, fs.ErrNotExist) {
+					r.Reason = "no managed file"
+				}
+			}
+			results = append(results, r)
+		}
+		printJSON(map[string]any{"indexed": repair.Reindexed(), "skipped": repair.Skipped(), "pages": results})
 		return nil
 	}
 
 	fmt.Println()
-	fmt.Printf("  Reindexed %d page(s); skipped %d.\n", indexed, skipped)
+	fmt.Printf("  Reindexed %d page(s); skipped %d.\n", repair.Reindexed(), repair.Skipped())
+	for _, p := range repair.Pages {
+		if p.Err != nil {
+			fmt.Printf("    %s: %v\n", p.Slug, p.Err)
+		}
+	}
 	fmt.Println()
 	return nil
 }

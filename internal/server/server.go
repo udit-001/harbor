@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/pages"
 )
 
 // Config holds the server's startup configuration.
@@ -38,6 +39,15 @@ type Config struct {
 // The mux is a separate seam (NewMux) so tests can drive routes through
 // httptest without booting a real listener.
 func Start(cfg Config) error {
+	// Pages whose index text came from an older derivation re-derive it here,
+	// once, before anyone searches. A page that cannot be re-read keeps its
+	// text: this is a repair, never a serving dependency.
+	if repair, err := pages.NewWriter(cfg.DB, cfg.DataDir).RepairIndex(); err != nil {
+		log.Printf("  reindex: %v", err)
+	} else if repair.Reindexed() > 0 {
+		log.Printf("  reindexed %d page(s)", repair.Reindexed())
+	}
+
 	mux := NewMux(cfg.DB, cfg.DataDir, cfg.DevCSS)
 
 	addr := fmt.Sprintf("127.0.0.1:%d", cfg.Port)

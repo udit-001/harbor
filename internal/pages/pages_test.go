@@ -3,6 +3,7 @@ package pages
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -332,5 +333,100 @@ func TestCreateIndexesExcalidrawText(t *testing.T) {
 	}
 	if len(found) != 1 || found[0].Slug != "whiteboard-review" {
 		t.Fatalf("search for drawing text returned %+v, want the drawing's page", found)
+	}
+}
+
+// TestRepairIndexRedrivesTextFromTheFile is the upgrade path: a page whose index
+// text came from an older derivation is re-derived from the file harbor serves,
+// not from the text already stored, and the repair leaves updated_at alone so a
+// library is not reordered by an upgrade.
+func TestRepairIndexRedrivesTextFromTheFile(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	page, err := w.Create(Create{
+		Workspace: ws, Title: "totals chart", Source: "/src/totals.html",
+		Format: "html", Data: html("quarterly totals"),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// A derivation that produced the wrong text, then a library that predates
+	// the current one.
+	stale := "stale text from an older shaper"
+	if _, err := store.UpdatePage(page.Slug, nil, nil, nil, nil, nil, nil, &stale, nil); err != nil {
+		t.Fatalf("store stale text: %v", err)
+	}
+	before, _ := store.PageBySlug(page.Slug)
+	if err := store.MarkAllPagesBehindIndex(); err != nil {
+		t.Fatalf("mark behind: %v", err)
+	}
+
+	repair, err := w.RepairIndex()
+	if err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	if repair.Reindexed() != 1 || repair.Skipped() != 0 {
+		t.Fatalf("repair = %+v, want 1 reindexed", repair)
+	}
+
+	after, _ := store.PageBySlug(page.Slug)
+	if !strings.Contains(after.BodyText, "quarterly totals") {
+		t.Fatalf("body text = %q, want it re-derived from the served file", after.BodyText)
+	}
+	if after.UpdatedAt != before.UpdatedAt {
+		t.Fatalf("repair changed updated_at: %q -> %q", before.UpdatedAt, after.UpdatedAt)
+	}
+
+	// Idempotent: a repaired library has nothing behind.
+	again, err := w.RepairIndex()
+	if err != nil {
+		t.Fatalf("second repair: %v", err)
+	}
+	if again.Reindexed() != 0 || len(again.Pages) != 0 {
+		t.Fatalf("second repair = %+v, want no work", again)
+	}
+	if _, err := os.Stat(artifacts.Path(dataDir, "ws", page.Slug, "html")); err != nil {
+		t.Fatalf("repair disturbed the served file: %v", err)
+	}
+}
+
+// TestRepairIndexKeepsTextWhenTheFileIsGone pins the failure side: a page whose
+// managed file cannot be read keeps the text it had, is reported once, and is
+// not retried forever.
+func TestRepairIndexKeepsTextWhenTheFileIsGone(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	page, err := w.Create(Create{
+		Workspace: ws, Title: "totals chart", Source: "/src/totals.html",
+		Format: "html", Data: html("quarterly totals"),
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if err := os.Remove(artifacts.Path(dataDir, "ws", page.Slug, "html")); err != nil {
+		t.Fatalf("remove served file: %v", err)
+	}
+	if err := store.MarkAllPagesBehindIndex(); err != nil {
+		t.Fatalf("mark behind: %v", err)
+	}
+
+	repair, err := w.RepairIndex()
+	if err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	if repair.Reindexed() != 0 || repair.Skipped() != 1 || !errors.Is(repair.Pages[0].Err, fs.ErrNotExist) {
+		t.Fatalf("repair = %+v, want one skip naming a missing file", repair)
+	}
+	kept, _ := store.PageBySlug(page.Slug)
+	if !strings.Contains(kept.BodyText, "quarterly totals") {
+		t.Fatalf("repair dropped the only copy of the text: %q", kept.BodyText)
+	}
+
+	again, _ := w.RepairIndex()
+	if len(again.Pages) != 0 {
+		t.Fatalf("unreadable page was retried: %+v", again)
 	}
 }

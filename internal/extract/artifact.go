@@ -56,6 +56,12 @@ func ArtifactFormat(source, override string) string {
 	return ""
 }
 
+// IndexRev identifies the current page-text derivation. Bump it whenever
+// ArtifactBodyText produces different text for the same bytes: every page
+// stamped with an older revision is re-derived from its stored file by the next
+// repair pass, so a fix to extraction reaches the library that already exists.
+const IndexRev = 1
+
 // ArtifactBodyText extracts the text a page contributes to the index, using the
 // resolved artifact format. This is the only function that shapes page text:
 // one path per format, every path through Sanitize, so the index cannot be

@@ -94,9 +94,11 @@ Full-text search covers page metadata, extracted body text, and tags. Filtering 
 harbor search "quarterly totals"
 harbor search "chart" --workspace finance --status published
 harbor search "chart" --tag finance
-harbor search --rebuild-index                        # Extract body text where missing
-harbor search --rebuild-index --force                # Clear and rebuild all body text
+harbor search --rebuild-index                        # Re-derive text for pages that are behind
+harbor search --rebuild-index --force                # Re-derive text for the whole library
 ```
+
+Page text is derived from the stored file, so an improved extractor is not stuck at the pages imported since. Each page records the derivation that produced its text; search re-derives the ones that are behind before it answers, and the server does the same at startup. A page whose file cannot be read keeps the text it had and is reported, so a rebuild is always safe to run.
 
 ## Read feedback or record a walkthrough
 

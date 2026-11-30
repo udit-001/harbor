@@ -140,7 +140,10 @@ func TestPageCreateValidations(t *testing.T) {
 	}
 }
 
-func TestPageReindexHelpers(t *testing.T) {
+// TestIndexRevisionTracksDerivation pins the staleness contract the repair pass
+// runs on: a page is behind until it records the derivation that produced its
+// text, and reindexing is what advances it.
+func TestIndexRevisionTracksDerivation(t *testing.T) {
 	s := newTestStore(t)
 	wsID := seedPageWorkspace(t, s, "ws")
 
@@ -151,23 +154,39 @@ func TestPageReindexHelpers(t *testing.T) {
 		t.Fatalf("create empty-body: %v", err)
 	}
 
-	// Only the empty-bodied page needs reindexing (idempotency: the indexed
-	// page is left alone).
-	needs, err := s.PagesNeedingReindex()
+	// Nothing has recorded a derivation yet, so both are behind.
+	behind, err := s.PagesBehindIndex(1)
 	if err != nil {
-		t.Fatalf("pages needing reindex: %v", err)
+		t.Fatalf("pages behind index: %v", err)
 	}
-	if len(needs) != 1 || needs[0].Slug != "empty-body" {
-		t.Fatalf("needs reindex = %+v, want [empty-body]", needs)
+	if len(behind) != 2 {
+		t.Fatalf("behind = %d pages, want 2", len(behind))
 	}
 
-	// Clearing forces a full re-index (both pages now need it).
-	if err := s.ClearPageBodies(); err != nil {
-		t.Fatalf("clear bodies: %v", err)
+	// Reindexing re-derives the text and records the derivation: only the
+	// other page stays behind.
+	if err := s.ReindexPage("with-body", "new derived text", 1); err != nil {
+		t.Fatalf("reindex page: %v", err)
 	}
-	needs, _ = s.PagesNeedingReindex()
-	if len(needs) != 2 {
-		t.Fatalf("after clear, needs = %d pages, want 2", len(needs))
+	behind, _ = s.PagesBehindIndex(1)
+	if len(behind) != 1 || behind[0].Slug != "empty-body" {
+		t.Fatalf("behind = %+v, want [empty-body]", behind)
+	}
+	page, _ := s.PageBySlug("with-body")
+	if page.BodyText != "new derived text" {
+		t.Fatalf("body text = %q, want the re-derived text", page.BodyText)
+	}
+
+	// A new derivation puts everything behind again, keeping the text.
+	if err := s.MarkAllPagesBehindIndex(); err != nil {
+		t.Fatalf("mark all behind: %v", err)
+	}
+	behind, _ = s.PagesBehindIndex(2)
+	if len(behind) != 2 {
+		t.Fatalf("behind after a new derivation = %d pages, want 2", len(behind))
+	}
+	if page, _ := s.PageBySlug("with-body"); page.BodyText != "new derived text" {
+		t.Fatalf("marking stale threw the text away: %q", page.BodyText)
 	}
 }
 

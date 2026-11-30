@@ -13,6 +13,11 @@
 // publish rolls the committed row back, so the served file and the index
 // cannot disagree. internal/artifacts owns the path layout and the two file
 // primitives; this package owns their order against the database.
+//
+// Every write also stamps extract.IndexRev on the row, and RepairIndex re-derives
+// the text of pages stamped with an older one. A page therefore knows how old its
+// index text is, which is what lets a change to extraction reach a library that
+// already exists.
 package pages
 
 import (
@@ -73,6 +78,34 @@ type Content struct {
 	Data   []byte
 }
 
+// Repair is what one repair pass did, page by page.
+type Repair struct {
+	Pages []RepairPage
+}
+
+// RepairPage is one page's outcome: Chars is the length of the index text after
+// the pass, and Err is nil when that text was re-derived. A page with an error
+// keeps the text it had, because its file could not be re-read.
+type RepairPage struct {
+	Slug  string
+	Chars int
+	Err   error
+}
+
+// Reindexed counts the pages whose text was re-derived.
+func (r Repair) Reindexed() int {
+	n := 0
+	for _, p := range r.Pages {
+		if p.Err == nil {
+			n++
+		}
+	}
+	return n
+}
+
+// Skipped counts the pages that kept the text they had.
+func (r Repair) Skipped() int { return len(r.Pages) - r.Reindexed() }
+
 // Create writes a new page: file and row, or nothing at all.
 func (w *Writer) Create(in Create) (db.Page, error) {
 	slug := db.Slugify(in.Title)
@@ -132,9 +165,13 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 			names[i] = t.Name
 		}
 		return w.store.Tx(func(tx *db.Store) error {
-			_, err := tx.UpdatePage(in.Slug, &current.Title, &current.Description,
-				&current.Context, &current.Status, nil, nil, &current.BodyText, &names)
-			return err
+			if _, err := tx.UpdatePage(in.Slug, &current.Title, &current.Description,
+				&current.Context, &current.Status, nil, nil, &current.BodyText, &names); err != nil {
+				return err
+			}
+			// The rolled-back text is no longer known to be current, so the next
+			// repair pass re-derives it.
+			return tx.SetPageIndexRev(in.Slug, 0)
 		})
 	}
 
@@ -165,23 +202,60 @@ func (w *Writer) Reindex(slug string) (int, error) {
 		return 0, fmt.Errorf("read managed file: %w", err)
 	}
 	bodyText := extract.ArtifactBodyText(path, current.Format, data)
-	if _, err := w.store.UpdatePage(slug, nil, nil, nil, nil, nil, nil, &bodyText, nil); err != nil {
+	if err := w.store.ReindexPage(slug, bodyText, extract.IndexRev); err != nil {
 		return 0, err
 	}
 	return len(bodyText), nil
 }
 
+// RepairIndex re-derives the index text of every page whose text came from an
+// older derivation. It is the upgrade path for extraction: a fix to how page
+// text is derived reaches the pages that already exist, without a manual
+// rebuild and without a serving gap.
+//
+// A page whose file cannot be re-read keeps the text it had and is reported, so
+// a pass can be re-run: each page is one file read and one row update, and a
+// second pass over a repaired library does nothing.
+func (w *Writer) RepairIndex() (Repair, error) {
+	behind, err := w.store.PagesBehindIndex(extract.IndexRev)
+	if err != nil {
+		return Repair{}, err
+	}
+
+	repair := Repair{Pages: make([]RepairPage, 0, len(behind))}
+	for _, p := range behind {
+		chars, err := w.Reindex(p.Slug)
+		if err != nil {
+			// Advance the page anyway: its text stays as it is, and a pass that
+			// left it behind would retry the same unreadable file forever.
+			if stampErr := w.store.SetPageIndexRev(p.Slug, extract.IndexRev); stampErr != nil {
+				return repair, stampErr
+			}
+			repair.Pages = append(repair.Pages, RepairPage{Slug: p.Slug, Err: err})
+			continue
+		}
+		repair.Pages = append(repair.Pages, RepairPage{Slug: p.Slug, Chars: chars})
+	}
+	return repair, nil
+}
+
 // write is the one place the page-write order exists. The caller has staged the
 // bytes; apply performs the database half inside one transaction, and the file
 // is published last. undo restores the database when publish fails.
+//
+// Every page write stamps the extraction revision it indexed at, so no caller
+// can produce a page whose text is newer than the revision recorded for it.
 func (w *Writer) write(staged, workspace, slug, format string, apply func(*db.Store) (db.Page, error), undo func() error) (db.Page, error) {
 	defer os.Remove(staged) // no-op once publish has renamed the file away
 
 	var page db.Page
 	err := w.store.Tx(func(tx *db.Store) error {
 		p, applyErr := apply(tx)
+		if applyErr != nil {
+			return applyErr
+		}
 		page = p
-		return applyErr
+		return tx.SetPageIndexRev(p.Slug, extract.IndexRev)
 	})
 	if err != nil {
 		return db.Page{}, err
