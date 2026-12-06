@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The ledongthuc/pdf parser panics where it should return an error: a broken
@@ -169,6 +170,115 @@ func TestPDFPanicDegradesToTheSameSignals(t *testing.T) {
 			t.Errorf("text = %q, want the readable page's text kept", text)
 		}
 	})
+}
+
+// genPDFClaimedCount builds a valid one-page PDF whose page tree claims count.
+// /Count is text in the file; nothing compares it to the pages in /Kids.
+func genPDFClaimedCount(count string) string {
+	obj := func(n int, content string) string {
+		return strconv.Itoa(n) + " 0 obj\n" + content + "\nendobj\n"
+	}
+	stream := func(n int, data string) string {
+		return strconv.Itoa(n) + " 0 obj\n<< /Length " + strconv.Itoa(len(data)) + " >>\nstream\n" + data + "\nendstream\nendobj\n"
+	}
+	var body string
+	body += "%PDF-1.4\n"
+	offsets := make([]int, 6)
+	add := func(n int, s string) {
+		offsets[n] = len(body)
+		body += s
+	}
+	add(1, obj(1, "<< /Type /Catalog /Pages 2 0 R >>"))
+	add(2, obj(2, "<< /Type /Pages /Kids [3 0 R] /Count "+count+" >>"))
+	add(3, obj(3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"))
+	add(4, stream(4, "BT /F1 12 Tf 72 720 Td (PROBE TEXT) Tj ET"))
+	add(5, obj(5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"))
+	start := len(body)
+	body += "xref\n0 6\n0000000000 65535 f \n"
+	for n := 1; n < 6; n++ {
+		body += fmt.Sprintf("%010d 00000 n \n", offsets[n])
+	}
+	return body + "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n"
+}
+
+// pdfGoLibWithin runs pdfGoLib under a deadline. The hangs these tests regress
+// never return, so the test needs its own way out to report what happened.
+func pdfGoLibWithin(t *testing.T, path string, d time.Duration) (text string, pages, failed int, err error, panicErr any) {
+	t.Helper()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		defer func() { panicErr = recover() }()
+		text, _, pages, failed, err = pdfGoLib(path)
+	}()
+	select {
+	case <-done:
+	case <-time.After(d):
+		t.Fatalf("pdfGoLib did not return within %s", d)
+	}
+	return text, pages, failed, err, panicErr
+}
+
+// TestPDFPageCountClaimCannotExhaustTheReader is the regression for a count
+// harbor used to believe. A negative /Count panicked make() with "cap out of
+// range", which escaped as exit 2 from `page add`. An absurd one either did the
+// same or spun the walk over page numbers the document does not have.
+func TestPDFPageCountClaimCannotExhaustTheReader(t *testing.T) {
+	for _, count := range []string{"-1", "2910291092102"} {
+		t.Run("count "+count, func(t *testing.T) {
+			path := writeTemp(t, "claimed-count.pdf", genPDFClaimedCount(count))
+			text, pages, failed, err, panicErr := pdfGoLibWithin(t, path, 10*time.Second)
+			if panicErr != nil {
+				t.Fatalf("pdfGoLib panicked: %v", panicErr)
+			}
+			if err != nil {
+				t.Fatalf("pdfGoLib error = %v, want nil", err)
+			}
+			if pages != 1 || failed != 0 {
+				t.Errorf("pages = %d failed = %d, want the one real page and no failures", pages, failed)
+			}
+			if !strings.Contains(text, "PROBE TEXT") {
+				t.Errorf("text = %q, want the page the tree declares", text)
+			}
+		})
+	}
+}
+
+// genPDFCyclicPageTree points the page tree's Kids back at the tree itself.
+// ledongthuc/pdf follows that reference forever: Page(1) never returns.
+func genPDFCyclicPageTree() string {
+	obj := func(n int, content string) string {
+		return strconv.Itoa(n) + " 0 obj\n" + content + "\nendobj\n"
+	}
+	var body string
+	body += "%PDF-1.4\n"
+	offsets := make([]int, 3)
+	add := func(n int, s string) {
+		offsets[n] = len(body)
+		body += s
+	}
+	add(1, obj(1, "<< /Type /Catalog /Pages 2 0 R >>"))
+	add(2, obj(2, "<< /Type /Pages /Kids [2 0 R] /Count 9 >>"))
+	start := len(body)
+	body += "xref\n0 3\n0000000000 65535 f \n"
+	for n := 1; n < 3; n++ {
+		body += fmt.Sprintf("%010d 00000 n \n", offsets[n])
+	}
+	return body + "trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n" + strconv.Itoa(start) + "\n%%EOF\n"
+}
+
+// TestPDFCyclicPageTreeTerminates is the regression for a walk bounded only by
+// the file's own structure: ledongthuc/pdf followed node 2's /Kids [2 0 R] on
+// node 2 forever, so `page add` never returned.
+func TestPDFCyclicPageTreeTerminates(t *testing.T) {
+	path := writeTemp(t, "cycle.pdf", genPDFCyclicPageTree())
+	text, pages, _, _, panicErr := pdfGoLibWithin(t, path, 10*time.Second)
+	if panicErr != nil {
+		t.Fatalf("pdfGoLib panicked: %v", panicErr)
+	}
+	if pages != 0 || text != "" {
+		t.Errorf("pages = %d text = %q, want no pages and no text", pages, text)
+	}
 }
 
 // TestPDFMalformedIsRescuedByPoppler covers the outcome a reader sees: the
