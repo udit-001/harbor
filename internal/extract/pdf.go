@@ -2,6 +2,7 @@ package extract
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -50,27 +51,72 @@ func prefersPoppler(text string, failedPages int) bool {
 // successful one. A zero-text result is valid (the caller tries the poppler
 // fallback) and is not an error.
 func pdfGoLib(path string) (text string, method string, pages int, failedPages int, err error) {
-	f, r, err := pdf.Open(path)
+	f, r, err := openPDF(path)
 	if err != nil {
 		return "", "", 0, 0, fmt.Errorf("open pdf %s: %w", path, err)
 	}
 	defer f.Close()
-	pages = r.NumPage()
+	pages = pageCount(r)
 	parts := make([]string, 0, pages)
 	for i := 1; i <= pages; i++ {
-		p := r.Page(i)
-		if p.V.IsNull() {
-			failedPages++
-			continue
-		}
-		t, err := p.GetPlainText(nil)
-		if err != nil {
+		t, ok := pageText(r, i)
+		if !ok {
 			failedPages++
 			continue
 		}
 		parts = append(parts, t)
 	}
 	return strings.Join(parts, "\n"), "pdf", pages, failedPages, nil
+}
+
+// The three calls below are the only places harbor touches ledongthuc/pdf, and
+// each recovers a panic into the failure its caller already handles at that
+// call site. The library panics where it should return an error — a broken
+// object, a bad xref table and a truncated stream all reach a bare panic — and
+// an unrecovered one unwinds through ArtifactBodyText, out of `page add`, and
+// out of the dashboard, which re-derives page text through RepairIndex.
+
+// openPDF opens a PDF, reporting a parser panic as the open error the library
+// returns for every other unreadable document.
+func openPDF(path string) (f *os.File, r *pdf.Reader, err error) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			f, r, err = nil, nil, fmt.Errorf("parser panic: %v", rec)
+		}
+	}()
+	return pdf.Open(path)
+}
+
+// pageCount reports the document's page count, or 0 when the parser panics
+// resolving the page tree: nothing is readable, so the empty text sends the
+// caller to its poppler fallback.
+func pageCount(r *pdf.Reader) (pages int) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			pages = 0
+		}
+	}()
+	return r.NumPage()
+}
+
+// pageText reads one page's text. ok is false when the page is null, fails to
+// parse, or panics the parser mid-walk: a page harbor cannot read is a failed
+// page, never a fatal one.
+func pageText(r *pdf.Reader, num int) (text string, ok bool) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			text, ok = "", false
+		}
+	}()
+	p := r.Page(num)
+	if p.V.IsNull() {
+		return "", false
+	}
+	t, err := p.GetPlainText(nil)
+	if err != nil {
+		return "", false
+	}
+	return t, true
 }
 
 // pdftotextText runs `pdftotext -layout <path> -` and returns stdout.
