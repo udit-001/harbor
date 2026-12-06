@@ -79,6 +79,10 @@ func resetFlagSet(fs *pflag.FlagSet) {
 		default:
 			_ = f.Value.Set(f.DefValue)
 		}
+		// Changed is separate state that Set does not touch, and commands that
+		// distinguish "flag absent" from "flag set to zero" read it. A leak
+		// would make a later run believe --name or --description was passed.
+		f.Changed = false
 	})
 }
 
