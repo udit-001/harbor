@@ -48,11 +48,17 @@ func TestLoadMissing(t *testing.T) {
 }
 
 func TestLoadCorrupt(t *testing.T) {
-	dir := testenv.Sandbox(t)
+	testenv.Sandbox(t)
 
-	cfgDir := filepath.Join(dir, "harbor")
-	os.MkdirAll(cfgDir, 0755)
-	os.WriteFile(filepath.Join(cfgDir, "harbor.toml"), []byte("not valid toml {{{"), 0644)
+	// Write where Load reads. Rebuilding the path from the sandbox by hand is
+	// what made this test pass on Linux and fail on macOS, where the config dir
+	// is $HOME/Library/Application Support rather than $XDG_CONFIG_HOME.
+	if err := os.MkdirAll(ConfigDir(), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(Path(), []byte("not valid toml {{{"), 0644); err != nil {
+		t.Fatal(err)
+	}
 
 	_, err := Load()
 	if err == nil {
