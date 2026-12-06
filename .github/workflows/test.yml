@@ -27,6 +27,13 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      # The pdf poppler fallback is optional, so the suite skips it wherever the
+      # tools are absent. Install them here so the Linux leg really exercises it
+      # instead of silently skipping the assertion.
+      - name: Install poppler
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+
       - name: gofmt
         if: runner.os == 'Linux'
         run: test -z "$(gofmt -l .)"
