@@ -1,6 +1,8 @@
 package db
 
 import (
+	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
 )
@@ -27,4 +29,26 @@ func seedWorkspace(t *testing.T, store *Store, name string) *WorkspaceStore {
 		t.Fatalf("get workspace %s: %v", name, err)
 	}
 	return wsStore
+}
+
+// checkoutAllConns holds every connection the pool will open, so a test can
+// drive each one directly. The pool stays exhausted until cleanup, which also
+// keeps store methods that need a checkout from running mid-test.
+func checkoutAllConns(t *testing.T, pool *sql.DB) []*sql.Conn {
+	t.Helper()
+	ctx := context.Background()
+	conns := make([]*sql.Conn, 0, maxOpenConns)
+	t.Cleanup(func() {
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	for i := 0; i < maxOpenConns; i++ {
+		c, err := pool.Conn(ctx)
+		if err != nil {
+			t.Fatalf("checkout conn %d: %v", i+1, err)
+		}
+		conns = append(conns, c)
+	}
+	return conns
 }

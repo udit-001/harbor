@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -182,5 +183,75 @@ func TestTxJoinsAnOuterTransaction(t *testing.T) {
 	}
 	if _, err := store.PageBySlug("inner-page"); err == nil {
 		t.Fatal("a nested Tx committed a page the outer transaction rolled back")
+	}
+}
+
+// TestEveryPooledConnectionCarriesPragmas asserts a workspace delete removes
+// its pages whichever pooled connection runs it, so ON DELETE CASCADE is never
+// off on some connections.
+func TestEveryPooledConnectionCarriesPragmas(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	conns := checkoutAllConns(t, store.SQL())
+
+	for i, c := range conns {
+		name := fmt.Sprintf("cascade-ws-%d", i+1)
+		res, err := c.ExecContext(ctx, "INSERT INTO workspaces (name, path, created_at) VALUES (?, ?, ?)", name, "/tmp/"+name, nowTimestamp())
+		if err != nil {
+			t.Fatalf("conn %d: insert workspace: %v", i+1, err)
+		}
+		wsID, err := res.LastInsertId()
+		if err != nil {
+			t.Fatalf("conn %d: workspace id: %v", i+1, err)
+		}
+		if _, err := c.ExecContext(ctx, "INSERT INTO pages (slug, workspace_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", name+"-page", wsID, "page", nowTimestamp(), nowTimestamp()); err != nil {
+			t.Fatalf("conn %d: insert page: %v", i+1, err)
+		}
+
+		if _, err := c.ExecContext(ctx, "DELETE FROM workspaces WHERE id = ?", wsID); err != nil {
+			t.Fatalf("conn %d: delete workspace: %v", i+1, err)
+		}
+
+		var orphans int
+		if err := c.QueryRowContext(ctx, "SELECT count(*) FROM pages WHERE workspace_id = ?", wsID).Scan(&orphans); err != nil {
+			t.Fatalf("conn %d: count orphan pages: %v", i+1, err)
+		}
+		if orphans != 0 {
+			t.Errorf("conn %d: %d page rows survived their workspace delete, so ON DELETE CASCADE did not run on this connection", i+1, orphans)
+		}
+	}
+}
+
+// TestPooledConnectionWaitsForTheWriter asserts a write that meets a held lock
+// waits for it instead of returning SQLITE_BUSY.
+func TestPooledConnectionWaitsForTheWriter(t *testing.T) {
+	store := newTestStore(t)
+	ctx := context.Background()
+	conns := checkoutAllConns(t, store.SQL())
+
+	writer, waiter := conns[0], conns[len(conns)-1]
+	tx, err := writer.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin writer tx: %v", err)
+	}
+	if _, err := tx.Exec("INSERT INTO tags (name) VALUES ('lock-holder')"); err != nil {
+		t.Fatalf("writer insert: %v", err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := waiter.ExecContext(ctx, "INSERT INTO tags (name) VALUES ('waiter')")
+		done <- err
+	}()
+
+	// The waiter reaches the lock inside this window. A connection with
+	// busy_timeout=0 has already returned SQLITE_BUSY by the time the writer
+	// commits; one that waits finds the lock released and succeeds.
+	time.Sleep(200 * time.Millisecond)
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit writer tx: %v", err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("a pooled connection gave up instead of waiting for the writer: %v", err)
 	}
 }
