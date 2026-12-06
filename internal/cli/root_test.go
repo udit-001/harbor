@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/udit-001/harbor/internal/serverid"
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // TestResolveDataDirEnvOverride guards the HARB-14 fix: the daemon child must
@@ -21,10 +22,7 @@ func TestResolveDataDirEnvOverride(t *testing.T) {
 }
 
 func TestStopDoesNotOpenDatabase(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HOME", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("APPDATA", dir)
+	dir := testenv.Sandbox(t)
 
 	// A regular file makes both the database open and the pidfile read fail.
 	bogus := filepath.Join(dir, "data")

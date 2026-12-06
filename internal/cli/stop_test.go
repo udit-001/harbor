@@ -12,6 +12,7 @@ import (
 
 	"github.com/udit-001/harbor/internal/server"
 	"github.com/udit-001/harbor/internal/serverid"
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // TestStopRefusesAPIDThatIsNotHarbor is the regression guard for the worst
@@ -49,9 +50,7 @@ func TestStopWithNoRecordIsANoop(t *testing.T) {
 // init resolved the library from the config file, so `HARBOR_DATA_DIR=x harbor
 // init --force` recreated the default library instead of x.
 func TestInitUsesTheResolvedLibrary(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	home := testenv.Sandbox(t)
 	t.Setenv("PATH", t.TempDir()) // no agent CLIs, so no skill prompt
 	lib := filepath.Join(home, "labs")
 	t.Setenv("HARBOR_DATA_DIR", lib)
@@ -77,9 +76,7 @@ func TestInitUsesTheResolvedLibrary(t *testing.T) {
 // TestInitForceRefusesALiveServer keeps a database from being recreated under a
 // server that still holds it open.
 func TestInitForceRefusesALiveServer(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	home := testenv.Sandbox(t)
 	t.Setenv("PATH", t.TempDir())
 	lib := filepath.Join(home, "labs")
 	t.Setenv("HARBOR_DATA_DIR", lib)

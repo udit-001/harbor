@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // Binding the caller's folder removes the --workspace requirement: page add
 // resolves through the binding without the flag.
 func TestPageAddResolvesBoundFolder(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -47,8 +47,7 @@ func TestPageAddResolvesBoundFolder(t *testing.T) {
 
 // An explicit --workspace still wins over the folder binding.
 func TestPageAddFlagBeatsBinding(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 

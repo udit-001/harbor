@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // A bare `tag update ml` is refused rather than writing an empty description.
@@ -33,8 +35,7 @@ func TestTagUpdateWithoutFlagsKeepsDescription(t *testing.T) {
 // A rename preserves the description and the page_tags join, which points at
 // the tag id, so every page keeps its tag.
 func TestTagRenameKeepsDescriptionAndPageAttachment(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {

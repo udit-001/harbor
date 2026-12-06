@@ -12,8 +12,15 @@ import (
 	"github.com/spf13/pflag"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/serverid"
+	"github.com/udit-001/harbor/internal/testenv"
 	"github.com/udit-001/harbor/internal/workspaces"
 )
+
+// TestMain sandboxes the user directories for the whole package, so a test that
+// forgets to call testenv.Sandbox still cannot rewrite the real harbor config.
+func TestMain(m *testing.M) {
+	os.Exit(testenv.Run(m))
+}
 
 // newTestStore opens a fresh temp SQLite database with migrations applied.
 // Returned cleanup closes the store and removes the temp file.

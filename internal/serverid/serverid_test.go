@@ -15,7 +15,14 @@ import (
 	"time"
 
 	"github.com/udit-001/harbor/internal/server"
+	"github.com/udit-001/harbor/internal/testenv"
 )
+
+// TestMain sandboxes the user directories for the whole package, so a test that
+// forgets to call testenv.Sandbox still cannot rewrite the real harbor config.
+func TestMain(m *testing.M) {
+	os.Exit(testenv.Run(m))
+}
 
 func TestDataDirEnvOverrideWins(t *testing.T) {
 	t.Setenv("HARBOR_DATA_DIR", "/tmp/override-harbor")
@@ -25,9 +32,7 @@ func TestDataDirEnvOverrideWins(t *testing.T) {
 }
 
 func TestDataDirFallsBackToDefault(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, "config"))
+	home := testenv.Sandbox(t)
 	t.Setenv("HARBOR_DATA_DIR", "")
 	want := filepath.Join(home, ".harbor")
 	if got := DataDir(); got != want {

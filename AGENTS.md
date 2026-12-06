@@ -130,6 +130,12 @@ define a `[data-theme="dark"]` block overriding the same CSS variables
   page updated at 19:01:27 above one created at 19:01:28.
 - `scripts/gen-winres.sh` regenerates Windows PE metadata into
   `cmd/harbor/*.syso` (committed) from `winres/winres.json` + `winres/harbor.ico`.
+- **Tests never touch the real user dirs.** `os.UserHomeDir` and `os.UserConfigDir`
+  read a different variable per platform (`%USERPROFILE%` / `%AppData%` on Windows,
+  `$HOME` on macOS, `XDG_CONFIG_HOME` / `$HOME/.config` elsewhere), so a test that
+  sandboxes only the Unix names rewrites the developer's own `harbor.toml` when
+  `go test` runs on Windows or macOS. Call `testenv.Sandbox(t)`; `TestMain` in
+  `internal/{config,cli,serverid}` isolates those packages even when a test forgets.
 - Pre-commit hook in `.githooks/pre-commit` runs `gofmt` on staged `.go`; CI runs
   `test -z "$(gofmt -l .)"`. Install with `git config core.hooksPath .githooks`.
 - **Never commit browser screenshots.** Playwright artifacts land in

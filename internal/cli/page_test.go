@@ -15,6 +15,7 @@ import (
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/serverid"
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // runWithStoreErr is like runWithStore but returns the error instead of
@@ -47,7 +48,7 @@ func runWithStoreErr(t *testing.T, args []string, store *db.Store) (string, erro
 }
 
 func TestPageAddFailsFastOnMissingWorkspace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir()) // sandbox the managed-store data dir
+	testenv.Sandbox(t) // the managed store lives inside the sandboxed home
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -62,8 +63,7 @@ func TestPageAddFailsFastOnMissingWorkspace(t *testing.T) {
 }
 
 func TestPageAddImportRoundTrip(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -118,8 +118,7 @@ func TestPageAddImportRoundTrip(t *testing.T) {
 }
 
 func TestSearchCommandAndRebuild(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -221,8 +220,7 @@ func TestPageAddIndexesExplicitFormat(t *testing.T) {
 }
 
 func TestPageUpdateFileReplacesContent(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -279,8 +277,7 @@ func TestPageUpdateFileReplacesContent(t *testing.T) {
 }
 
 func TestPageUpdateFileAloneIsValid(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -300,8 +297,7 @@ func TestPageUpdateFileAloneIsValid(t *testing.T) {
 }
 
 func TestPageUpdateFileMissingPathErrors(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -323,8 +319,7 @@ func TestPageUpdateFileMissingPathErrors(t *testing.T) {
 }
 
 func TestPageUpdateFileEmptyErrors(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -349,8 +344,7 @@ func TestPageUpdateFileEmptyErrors(t *testing.T) {
 // else-branch re-extraction, update only touches metadata, so the search
 // index must still find the original content.
 func TestPageUpdateMetadataOnlyKeepsBodyText(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -375,8 +369,7 @@ func TestPageUpdateMetadataOnlyKeepsBodyText(t *testing.T) {
 // The documented combo --file + --status must apply both halves: content push
 // AND the metadata flip, in one command.
 func TestPageUpdateFileWithStatusCombo(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -423,8 +416,7 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 // title is a conflict. It must read as one, and it must leave the page that
 // owns the slug serving its own content.
 func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 	for _, name := range []string{"ws-a", "ws-b"} {
@@ -467,7 +459,7 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 
 // A search for nothing is a mistake, not a request for the whole library.
 func TestSearchCommandRejectsAQueryWithNoWords(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 

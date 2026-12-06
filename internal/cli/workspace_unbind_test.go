@@ -5,13 +5,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // Unbinding the folder returns resolution to the current workspace, so a page
 // added afterwards lands there instead.
 func TestUnbindRestoresCurrentWorkspace(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -55,8 +56,7 @@ func TestUnbindRestoresCurrentWorkspace(t *testing.T) {
 // Unbind is exact. A folder covered only by a parent's binding is not unbound;
 // the error names the folder whose binding to remove.
 func TestUnbindRefusesParentBinding(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -94,8 +94,7 @@ func TestUnbindRefusesParentBinding(t *testing.T) {
 
 // Unbinding twice succeeds: the second call reports nothing to remove.
 func TestUnbindIsIdempotent(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -121,8 +120,7 @@ func TestUnbindIsIdempotent(t *testing.T) {
 
 // The list is how an agent confirms which folder maps where.
 func TestBindingsListsMappings(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -149,8 +147,7 @@ func TestBindingsListsMappings(t *testing.T) {
 // A binding created from the folder harbor runs in is reported by create, so
 // the agent sees the mapping it just installed.
 func TestWorkspaceCreateReportsBinding(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testenv.Sandbox(t)
 	t.Setenv("HARBOR_DATA_DIR", filepath.Join(home, "data"))
 	store, cleanup := newTestStore(t)
 	defer cleanup()

@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 // A name with no ASCII letters still creates a workspace, at an absolute path
@@ -12,7 +14,7 @@ import (
 func TestWorkspaceCreateNonASCIIName(t *testing.T) {
 	dataDir := t.TempDir()
 	t.Setenv("HARBOR_DATA_DIR", dataDir)
-	t.Setenv("HOME", t.TempDir())
+	testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 
@@ -42,7 +44,7 @@ func TestWorkspaceCreateNonASCIIName(t *testing.T) {
 // delete will not take their files.
 func TestWorkspaceCreateSaysWhenItAdoptsAFolder(t *testing.T) {
 	t.Setenv("HARBOR_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
 

@@ -3,12 +3,20 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
+// TestMain sandboxes the user directories for the whole package, so a test that
+// forgets to call testenv.Sandbox still cannot rewrite the real harbor config.
+func TestMain(m *testing.M) {
+	os.Exit(testenv.Run(m))
+}
+
 func TestSaveLoadRoundtrip(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	testenv.Sandbox(t)
 
 	cfg := &Config{DataDir: "/custom/data/path", Port: 8080}
 	if err := Save(cfg); err != nil {
@@ -28,8 +36,7 @@ func TestSaveLoadRoundtrip(t *testing.T) {
 }
 
 func TestLoadMissing(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	testenv.Sandbox(t)
 
 	cfg, err := Load()
 	if err != nil {
@@ -41,8 +48,7 @@ func TestLoadMissing(t *testing.T) {
 }
 
 func TestLoadCorrupt(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := testenv.Sandbox(t)
 
 	cfgDir := filepath.Join(dir, "harbor")
 	os.MkdirAll(cfgDir, 0755)
@@ -51,6 +57,16 @@ func TestLoadCorrupt(t *testing.T) {
 	_, err := Load()
 	if err == nil {
 		t.Fatal("expected error for corrupt config")
+	}
+}
+
+// The regression this guards: `go test` on Windows or macOS rewrote the
+// developer's own harbor.toml, because the tests sandboxed only the Unix config
+// variable and those platforms resolve the config dir elsewhere.
+func TestConfigDirIsInsideTheSandbox(t *testing.T) {
+	sandbox := testenv.Sandbox(t)
+	if got := Path(); !strings.HasPrefix(got, sandbox) {
+		t.Fatalf("Path() = %q, outside the sandbox %q", got, sandbox)
 	}
 }
 
@@ -65,10 +81,8 @@ func TestDefaultDataDir(t *testing.T) {
 }
 
 func TestSaveExpandsTilde(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	home := testenv.Sandbox(t)
 
-	home, _ := os.UserHomeDir()
 	cfg := &Config{DataDir: "~/my-harbor"}
 	if err := Save(cfg); err != nil {
 		t.Fatalf("Save: %v", err)
@@ -79,8 +93,7 @@ func TestSaveExpandsTilde(t *testing.T) {
 }
 
 func TestPaths(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	testenv.Sandbox(t)
 
 	p := Path()
 	if !filepath.IsAbs(p) {
