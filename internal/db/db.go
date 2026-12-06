@@ -3,6 +3,7 @@ package db
 import (
 	"database/sql"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"time"
@@ -66,6 +67,20 @@ func nowTimestamp() string {
 	return time.Now().UTC().Format("2006-01-02 15:04:05.000")
 }
 
+// dsn returns the connection string every pooled connection opens with.
+//
+// A PRAGMA is connection state, not database state, so setting one through the
+// pool reaches a single connection and leaves the rest at SQLite's defaults.
+// The driver applies every _pragma here to each connection as it opens.
+func dsn(path string) string {
+	q := url.Values{}
+	q.Add("_pragma", "busy_timeout(5000)")
+	q.Add("_pragma", "foreign_keys(1)")
+	q.Add("_pragma", "journal_mode(WAL)")
+	q.Add("_pragma", "synchronous(NORMAL)")
+	return path + "?" + q.Encode()
+}
+
 // SQL exposes the underlying *sql.DB for migration tooling (goose). It is
 // intentionally narrow: only the migrate package needs the raw handle.
 func (s *Store) SQL() *sql.DB {
@@ -108,25 +123,12 @@ func Open(path string) (*Store, error) {
 		}
 	}
 
-	db, err := sqlx.Open("sqlite", path)
+	db, err := sqlx.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
 	db.DB.SetMaxOpenConns(maxOpenConns)
-
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		return nil, fmt.Errorf("enable WAL: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
-		return nil, fmt.Errorf("set synchronous: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
-		return nil, fmt.Errorf("set busy timeout: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
-	}
 
 	// Run goose migrations
 	if err := migrate.Up(db.DB); err != nil {
@@ -148,25 +150,12 @@ func OpenRaw(path string) (*sql.DB, error) {
 		}
 	}
 
-	db, err := sql.Open("sqlite", path)
+	db, err := sql.Open("sqlite", dsn(path))
 	if err != nil {
 		return nil, fmt.Errorf("open db: %w", err)
 	}
 
 	db.SetMaxOpenConns(maxOpenConns)
-
-	if _, err := db.Exec("PRAGMA journal_mode=WAL"); err != nil {
-		return nil, fmt.Errorf("enable WAL: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA synchronous=NORMAL"); err != nil {
-		return nil, fmt.Errorf("set synchronous: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA busy_timeout=5000"); err != nil {
-		return nil, fmt.Errorf("set busy timeout: %w", err)
-	}
-	if _, err := db.Exec("PRAGMA foreign_keys=ON"); err != nil {
-		return nil, fmt.Errorf("enable foreign keys: %w", err)
-	}
 
 	return db, nil
 }
