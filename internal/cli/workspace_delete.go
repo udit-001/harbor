@@ -124,9 +124,11 @@ func confirmWorkspaceDelete(ws db.Workspace, in io.Reader, interactive bool) (bo
 }
 
 // stdinIsTerminal reports whether a human can answer a prompt. A pipe, a file,
-// or /dev/null cannot.
+// or /dev/null cannot. Git Bash on Windows hands a Go program a Cygwin pty,
+// which Windows reports as a pipe, so it needs the second check.
 func stdinIsTerminal() bool {
-	return isatty.IsTerminal(os.Stdin.Fd())
+	fd := os.Stdin.Fd()
+	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 }
 
 func init() {
