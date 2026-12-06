@@ -82,9 +82,12 @@ harbor page delete <slug>                            # Remove the page and its m
 ```bash
 harbor tag list
 harbor tag create finance --description "Quarterly reports and budget work"
+harbor tag update finance --name finance-reports    # Rename; pages and description stay
 harbor tag update finance --description "Reporting and financial planning"
 harbor tag delete finance                           # Detach the tag from all pages
 ```
+
+**Rename:** `--name` renames the tag in place. Attached pages and the description stay as they are, and one call can carry both a rename and a new description. `tag update` needs at least one of the two flags; `--description ""` clears the payload only when you pass it explicitly.
 
 ## Search and index maintenance
 

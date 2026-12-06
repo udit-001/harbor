@@ -20,6 +20,7 @@ giving every tag a real description.
 Examples:
   harbor tag list
   harbor tag create "ml" --description "machine learning career goal"
+  harbor tag update "ml" --name "ml-career"
   harbor tag update "ml" --description "revised description"
   harbor tag delete "ml"`,
 }
@@ -75,25 +76,47 @@ Examples:
 
 var tagUpdateCmd = &cobra.Command{
 	Use:   "update <name>",
-	Short: "Set a tag's description",
-	Long: `Update an existing tag's description (the semantic payload).
+	Short: "Rename a tag or change its description",
+	Long: `Update an existing tag: --name renames it (pages stay attached and the
+description is preserved), --description replaces the semantic payload. Pass at
+least one of them.
 
-Example:
-  harbor tag update "ml" --description "revised career goal"`,
+Examples:
+  harbor tag update "ml" --name "ml-career"
+  harbor tag update "ml" --description "revised career goal"
+  harbor tag update "ml" --name "ml-career" --description "revised career goal"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
 		name := args[0]
-		desc, _ := cmd.Flags().GetString("description")
-		if err := s.UpdateTagDescription(name, desc); err != nil {
+
+		var newName, desc *string
+		if cmd.Flags().Changed("name") {
+			v, _ := cmd.Flags().GetString("name")
+			newName = &v
+		}
+		if cmd.Flags().Changed("description") {
+			v, _ := cmd.Flags().GetString("description")
+			desc = &v
+		}
+		if newName == nil && desc == nil {
+			return fmt.Errorf("nothing to update: pass --name, --description, or both")
+		}
+
+		tag, err := s.UpdateTag(name, newName, desc)
+		if err != nil {
 			return formatError("failed to update tag", err)
 		}
 		if jsonEnabled(cmd) {
-			printJSON(map[string]any{"name": name, "description": desc})
+			printJSON(map[string]any{"name": tag.Name, "description": tag.Description})
 			return nil
 		}
 		fmt.Println()
-		fmt.Printf("  ✓ Tag updated: %s\n", name)
+		if tag.Name != name {
+			fmt.Printf("  ✓ Tag renamed: %s → %s\n", name, tag.Name)
+		} else {
+			fmt.Printf("  ✓ Tag updated: %s\n", tag.Name)
+		}
 		fmt.Println()
 		return nil
 	},
@@ -130,7 +153,8 @@ func init() {
 	tagCmd.AddCommand(tagUpdateCmd)
 	tagCmd.AddCommand(tagDeleteCmd)
 	tagCreateCmd.Flags().String("description", "", "Semantic description of the tag")
-	tagUpdateCmd.Flags().String("description", "", "Semantic description of the tag")
+	tagUpdateCmd.Flags().String("name", "", "New name for the tag (rename; the description is preserved)")
+	tagUpdateCmd.Flags().String("description", "", "Replace the semantic description (pass \"\" to clear it)")
 }
 
 func printTagsJSON(tags []db.Tag) error {

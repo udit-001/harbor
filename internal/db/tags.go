@@ -2,6 +2,7 @@ package db
 
 import (
 	"fmt"
+	"strings"
 )
 
 // Tags are first-class grouping objects shared by pages (via page_tags). The
@@ -56,21 +57,49 @@ func (s *Store) ListTags() ([]Tag, error) {
 	return scanTags(rows)
 }
 
-// UpdateTagDescription sets a tag's description (the semantic payload that
-// powers tag-description search). Returns an error if the tag is missing.
-func (s *Store) UpdateTagDescription(name, description string) error {
-	res, err := s.db.Exec(
-		"UPDATE tags SET description = ?, updated_at = ? WHERE name = ?",
-		description, nowTimestamp(), name,
-	)
+// UpdateTag patches a tag's mutable fields: its name and/or its description.
+// A nil field is left alone, so a rename never touches the description.
+// updated_at moves only when a field actually changes.
+func (s *Store) UpdateTag(name string, newName, description *string) (Tag, error) {
+	current, err := s.TagByName(name)
 	if err != nil {
-		return fmt.Errorf("update tag %q: %w", name, err)
+		return Tag{}, fmt.Errorf("tag %q not found: %w", name, err)
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return fmt.Errorf("tag %q not found", name)
+
+	sets := make([]string, 0, 3)
+	args := make([]any, 0, 4)
+	finalName := current.Name
+
+	if newName != nil {
+		renamed := strings.TrimSpace(*newName)
+		if renamed == "" {
+			return Tag{}, fmt.Errorf("tag name cannot be empty")
+		}
+		if renamed != current.Name {
+			if _, err := s.TagByName(renamed); err == nil {
+				return Tag{}, fmt.Errorf("cannot rename tag %q to %q — that name already exists", name, renamed)
+			}
+			sets = append(sets, "name = ?")
+			args = append(args, renamed)
+			finalName = renamed
+		}
 	}
-	return nil
+	// An explicit empty description clears the payload on purpose; only the
+	// absence of the flag means "leave the current description alone".
+	if description != nil && *description != current.Description {
+		sets = append(sets, "description = ?")
+		args = append(args, *description)
+	}
+	if len(sets) == 0 {
+		return current, nil
+	}
+
+	sets = append(sets, "updated_at = ?")
+	args = append(args, nowTimestamp(), current.ID)
+	if _, err := s.db.Exec("UPDATE tags SET "+strings.Join(sets, ", ")+" WHERE id = ?", args...); err != nil {
+		return Tag{}, fmt.Errorf("update tag %q: %w", name, err)
+	}
+	return s.TagByName(finalName)
 }
 
 // DeleteTag permanently removes a tag and its associations (cascade).
