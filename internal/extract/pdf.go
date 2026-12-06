@@ -77,14 +77,33 @@ func pdfGoLib(path string) (text string, method string, pages int, failedPages i
 // out of the dashboard, which re-derives page text through RepairIndex.
 
 // openPDF opens a PDF, reporting a parser panic as the open error the library
-// returns for every other unreadable document.
+// returns for every other unreadable document. The file is opened here instead
+// of being left to pdf.Open, because the parser panics from inside NewReader on
+// a bad xref table, and a handle created inside that call is unreachable when
+// the panic unwinds: nothing closes it. The descriptor then leaks, and on
+// Windows the open handle also keeps the file locked against deletion.
 func openPDF(path string) (f *os.File, r *pdf.Reader, err error) {
+	f, err = os.Open(path)
+	if err != nil {
+		return nil, nil, err
+	}
 	defer func() {
 		if rec := recover(); rec != nil {
+			f.Close()
 			f, r, err = nil, nil, fmt.Errorf("parser panic: %v", rec)
 		}
 	}()
-	return pdf.Open(path)
+	info, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	r, err = pdf.NewReader(f, info.Size())
+	if err != nil {
+		f.Close()
+		return nil, nil, err
+	}
+	return f, r, nil
 }
 
 // pageCount reports the document's page count, or 0 when the parser panics
