@@ -60,7 +60,7 @@ func ArtifactFormat(source, override string) string {
 // ArtifactBodyText produces different text for the same bytes: every page
 // stamped with an older revision is re-derived from its stored file by the next
 // repair pass, so a fix to extraction reaches the library that already exists.
-const IndexRev = 1
+const IndexRev = 2
 
 // ArtifactBodyText extracts the text a page contributes to the index, using the
 // resolved artifact format. This is the only function that shapes page text:
