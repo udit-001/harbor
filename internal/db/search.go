@@ -130,5 +130,9 @@ func pageWhere(filter PageFilter) (string, []any) {
 		clauses = append(clauses, "p.id IN (SELECT pt.page_id FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE t.name = ?)")
 		args = append(args, filter.TagName)
 	}
+	if filter.Format != "" {
+		clauses = append(clauses, "COALESCE(p.format, 'html') = ?")
+		args = append(args, filter.Format)
+	}
 	return strings.Join(clauses, " AND "), args
 }

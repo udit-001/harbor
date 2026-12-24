@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"mime"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -454,15 +453,26 @@ func handleUpdatePageComment(store *db.Store) http.HandlerFunc {
 	}
 }
 
-// pageFilterFromQuery reads the dashboard's whole filter off the URL, including
-// the search box. Every surface that narrows a list goes through this, so `?q=`
-// means the same thing on first paint as it does after the client takes over.
+// pageFilterFromQuery reads the dashboard's whole filter and sort off the URL,
+// including the search box. Every surface that narrows or orders a list goes
+// through this, so `?q=` and `?sort=` mean the same thing on first paint as they
+// do after the client takes over. Unknown sort keys/directions and unknown
+// formats normalize to their safe defaults instead of leaking into SQL or UI.
 func pageFilterFromQuery(r *http.Request) db.PageFilter {
+	q := r.URL.Query()
+	format := q.Get("format")
+	if !extract.ValidArtifactFormat(format) {
+		format = ""
+	}
+	sort, dir := db.NormalizePageSort(q.Get("sort"), q.Get("dir"))
 	return db.PageFilter{
-		Status:        r.URL.Query().Get("status"),
-		WorkspaceSlug: r.URL.Query().Get("workspace"),
-		TagName:       r.URL.Query().Get("tag"),
-		Query:         r.URL.Query().Get("q"),
+		Status:        q.Get("status"),
+		WorkspaceSlug: q.Get("workspace"),
+		TagName:       q.Get("tag"),
+		Format:        format,
+		Query:         q.Get("q"),
+		Sort:          sort,
+		Dir:           dir,
 	}
 }
 
@@ -490,7 +500,8 @@ func libraryRows(store *db.Store, filter db.PageFilter) ([]render.PageRow, error
 			Format:       p.Format,
 			Status:       p.Status,
 			Tags:         p.TagList(),
-			Updated:      shortDate(p.UpdatedAt),
+			Created:      p.CreatedAt,
+			Updated:      p.UpdatedAt,
 			FeedbackOpen: p.FeedbackOpen,
 		})
 	}
@@ -499,26 +510,21 @@ func libraryRows(store *db.Store, filter db.PageFilter) ([]render.PageRow, error
 
 func buildLibraryData(store *db.Store, r *http.Request) (render.LibraryData, error) {
 	filter := pageFilterFromQuery(r)
-	q := r.URL.Query().Get("q")
 
-	data := render.LibraryData{
-		Filter: render.LibraryFilter{
-			Status:    filter.Status,
-			Workspace: filter.WorkspaceSlug,
-			Tag:       filter.TagName,
-			Q:         q,
-		},
-	}
+	data := render.LibraryData{Filter: renderLibraryFilter(filter)}
 
-	if byWs, err := store.PagesCountByWorkspace(); err == nil {
-		for _, w := range mustWorkspaces(store) {
-			data.Workspaces = append(data.Workspaces, render.LibrarySection{Name: w.Name, Count: byWs[w.Name]})
-		}
+	facets, err := store.CountPageFacets(filter)
+	if err != nil {
+		return data, err
 	}
-	if byTag, err := store.PagesCountByTag(); err == nil {
-		for _, t := range mustTags(store) {
-			data.Tags = append(data.Tags, render.LibrarySection{Name: t.Name, Count: byTag[t.Name]})
-		}
+	data.StatusCounts = facets.Status
+	data.FormatCounts = facets.Format
+	data.AllCount = facets.All
+	for _, w := range mustWorkspaces(store) {
+		data.Workspaces = append(data.Workspaces, render.LibrarySection{Name: w.Name, Count: facets.Workspace[w.Name]})
+	}
+	for _, t := range mustTags(store) {
+		data.Tags = append(data.Tags, render.LibrarySection{Name: t.Name, Count: facets.Tag[t.Name]})
 	}
 
 	pages, err := libraryRows(store, filter)
@@ -527,27 +533,27 @@ func buildLibraryData(store *db.Store, r *http.Request) (render.LibraryData, err
 	}
 	data.Pages = pages
 	data.Total = len(data.Pages)
-	data.HrefQuery = filterQueryString(filter, q)
+	data.HrefQuery = filterQueryString(filter)
 	return data, nil
 }
 
-// filterQueryString builds the "?status=…&workspace=…&tag=…&q=…" suffix that
-// carries the current set across a page-link navigation.
-func filterQueryString(filter db.PageFilter, q string) string {
-	var parts []string
-	add := func(k, v string) {
-		if v != "" {
-			parts = append(parts, k+"="+url.QueryEscape(v))
-		}
+// renderLibraryFilter maps the store filter onto the library view model.
+func renderLibraryFilter(filter db.PageFilter) render.LibraryFilter {
+	return render.LibraryFilter{
+		Status:    filter.Status,
+		Workspace: filter.WorkspaceSlug,
+		Tag:       filter.TagName,
+		Format:    filter.Format,
+		Q:         filter.Query,
+		Sort:      filter.Sort,
+		Dir:       filter.Dir,
 	}
-	add("status", filter.Status)
-	add("workspace", filter.WorkspaceSlug)
-	add("tag", filter.TagName)
-	add("q", q)
-	if len(parts) == 0 {
-		return ""
-	}
-	return "?" + strings.Join(parts, "&")
+}
+
+// filterQueryString carries the current set across a page-link navigation and
+// shareable URLs through the one query-string builder the library uses.
+func filterQueryString(filter db.PageFilter) string {
+	return render.LibraryQueryString(renderLibraryFilter(filter))
 }
 
 // managedArtifactPath resolves the served copy through internal/artifacts —
@@ -741,7 +747,6 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 		}
 
 		filter := pageFilterFromQuery(r)
-		q := r.URL.Query().Get("q")
 		set, listErr := libraryRows(store, filter) // ordered current set
 		if listErr != nil {
 			writeUnavailable(w, "The page list could not be read, so this page has no place in it. Retry once the library is readable.")
@@ -759,10 +764,10 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 			// tags, open feedback) — no follow-up queries for the current page.
 			wsName, tags, openFb = row.Workspace, row.Tags, row.FeedbackOpen
 			if i > 0 {
-				prevURL = "/page/" + set[i-1].Slug + filterQueryString(filter, q)
+				prevURL = "/page/" + set[i-1].Slug + filterQueryString(filter)
 			}
 			if i < len(set)-1 {
-				nextURL = "/page/" + set[i+1].Slug + filterQueryString(filter, q)
+				nextURL = "/page/" + set[i+1].Slug + filterQueryString(filter)
 			}
 			break
 		}
@@ -802,7 +807,7 @@ func handlePageView(store *db.Store, dataDir string) http.HandlerFunc {
 			IframeURL:    iframeURL,
 			RawURL:       "/page/" + page.Slug + "/raw",
 			DownloadURL:  "/page/" + page.Slug + "/download",
-			BackURL:      "/" + filterQueryString(filter, q),
+			BackURL:      "/" + filterQueryString(filter),
 			PrevURL:      prevURL,
 			NextURL:      nextURL,
 			FeedbackOpen: openFb,

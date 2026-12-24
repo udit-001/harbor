@@ -75,7 +75,10 @@ type PageFilter struct {
 	Status        string // "" = all
 	WorkspaceSlug string // "" = all
 	TagName       string // "" = all
+	Format        string // "" = all; artifact format (extract.AllArtifactFormats)
 	Query         string // "" = no text match
+	Sort          string // "" = updated; see PageSort* constants
+	Dir           string // "" = natural for Sort (title asc, others desc)
 }
 
 // SlugTakenError reports that a page's slug is already in use. Slugs are
@@ -161,11 +164,11 @@ func (s *Store) PageBySlug(slug string) (Page, error) {
 }
 
 // ListPages lists pages, optionally narrowed by filter — including by search
-// text, which is what a search returns. Results are ordered newest-updated
-// first.
+// text, which is what a search returns. Results use filter.Sort / filter.Dir
+// (default: newest-updated first).
 func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 	where, args := pageWhere(filter)
-	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY p.updated_at DESC, p.id DESC", args...)
+	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY "+pageOrder(filter), args...)
 	if err != nil {
 		return nil, err
 	}
@@ -182,18 +185,19 @@ func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 // hundred pages.
 //
 // filter.Query, when set, narrows by the same index match ListPages uses — one
-// predicate, two projections. Results are ordered newest-updated first.
+// predicate, two projections. Results use filter.Sort / filter.Dir (default:
+// newest-updated first).
 func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	where, filterArgs := pageWhere(filter)
 
-	query := `SELECT p.slug, p.title, p.description, p.status, COALESCE(p.format, 'html'), p.updated_at,
+	query := `SELECT p.slug, p.title, p.description, p.status, COALESCE(p.format, 'html'), p.created_at, p.updated_at,
 		COALESCE(w.name, ''),
 		COALESCE((SELECT GROUP_CONCAT(t.name, ',') FROM page_tags pt JOIN tags t ON t.id = pt.tag_id WHERE pt.page_id = p.id), ''),
 		(SELECT COUNT(*) FROM comments c WHERE c.page_id = p.id AND c.status = ?)
 	FROM pages p
 	LEFT JOIN workspaces w ON w.id = p.workspace_id
 	WHERE ` + where + `
-	ORDER BY p.updated_at DESC, p.id DESC`
+	ORDER BY ` + pageOrder(filter)
 
 	args := append([]any{CommentStatusOpen}, filterArgs...)
 	rows, err := s.db.Query(query, args...)
@@ -205,7 +209,7 @@ func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	out := []PageListRow{}
 	for rows.Next() {
 		var r PageListRow
-		if err := rows.Scan(&r.Slug, &r.Title, &r.Description, &r.Status, &r.Format, &r.UpdatedAt,
+		if err := rows.Scan(&r.Slug, &r.Title, &r.Description, &r.Status, &r.Format, &r.CreatedAt, &r.UpdatedAt,
 			&r.Workspace, &r.Tags, &r.FeedbackOpen); err != nil {
 			return nil, fmt.Errorf("scan page list row: %w", err)
 		}
@@ -225,6 +229,7 @@ type PageListRow struct {
 	Description  string
 	Status       string
 	Format       string // artifact format: html, markdown, pdf, text, svg, image, excalidraw
+	CreatedAt    string
 	UpdatedAt    string
 	Workspace    string // workspace name; "" only for a dangling workspace_id
 	Tags         string // comma-joined tag names
@@ -376,48 +381,6 @@ func (s *Store) MarkAllPagesBehindIndex() error {
 		return fmt.Errorf("mark every page for reindex: %w", err)
 	}
 	return nil
-}
-
-// PagesCountByWorkspace returns workspace name → page count, for sidebar counts.
-func (s *Store) PagesCountByWorkspace() (map[string]int, error) {
-	rows, err := s.db.Query(
-		"SELECT w.name, COUNT(p.id) FROM workspaces w LEFT JOIN pages p ON p.workspace_id = w.id GROUP BY w.id",
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var name string
-		var n int
-		if err := rows.Scan(&name, &n); err != nil {
-			return nil, err
-		}
-		out[name] = n
-	}
-	return out, rows.Err()
-}
-
-// PagesCountByTag returns tag name → page count, for sidebar counts.
-func (s *Store) PagesCountByTag() (map[string]int, error) {
-	rows, err := s.db.Query(
-		"SELECT t.name, COUNT(pt.page_id) FROM tags t LEFT JOIN page_tags pt ON pt.tag_id = t.id GROUP BY t.id",
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string]int{}
-	for rows.Next() {
-		var name string
-		var n int
-		if err := rows.Scan(&name, &n); err != nil {
-			return nil, err
-		}
-		out[name] = n
-	}
-	return out, rows.Err()
 }
 
 // setPageTags replaces the tag association set for a page. Each name must
