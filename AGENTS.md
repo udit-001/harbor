@@ -28,8 +28,10 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   `Store.Tx` hands a store bound to one transaction; grouped writes go through it.
   `search.go` owns the **search index** read side: `PageFilter.Query` is the only
   way search text enters a query, `pageWhere` is the one predicate every page
-  list shares, and a query is split into words before anything sees it, so no
-  character a reader types can arrive as FTS5 syntax or a LIKE wildcard.
+  list and facet count shares, and a query is split into words before anything
+  sees it, so no character a reader types can arrive as FTS5 syntax or a LIKE
+  wildcard. `sort.go` owns the **sort vocabulary** (`PageSortOptions`, the one
+  `pageOrder`), and `facets.go` owns the scoped `CountPageFacets` counts.
 - `internal/pages/` — the **page write**. `Create`, `Update`, and `Reindex` are the
   only ways to write a page: they extract, stage, commit row plus tags in one
   transaction, then rename the file into place last. Don't stage or commit a page
@@ -88,13 +90,21 @@ Two distinct families in `internal/render/`:
   compiled to committed `*_templ.go`. Their CSS comes from the Tailwind-built
   `internal/web/app.css` (`//go:embed`'d). `*.templ` → run `templ generate`.
 
-### Client-side filtering
+### Library filtering and sorting
 
-The library filters entirely in the browser: `/api/pages` returns the *full*
-page set as JSON, and the page's JS narrows it by status pill, search, and
-sidebar workspace/tag — no reloads. Filters stay in the URL via
-`history.pushState`; `popstate` re-applies them (parse query params back into
-the state object — assigning a `URLSearchParams` directly breaks `state.q`).
+The library filters and sorts in the browser over the rows from `/api/pages`.
+Search is the exception: a query goes to `/api/pages?q=`, so the server's FTS
+index returns matching rows, and the browser filters and orders them. Counts are
+scoped facets: each dimension ignores its own active value and respects the
+others, on first paint (`db.CountPageFacets`) and in the browser.
+
+First paint and the browser must agree. Both use the one `pageWhere` predicate,
+the one sort vocabulary in `db.PageSortOptions`, and the scoped facet rule.
+Server hrefs come from `render.LibraryQueryString`; the browser's `hrefFor`
+mirrors its encoding. Filters and sort stay in the URL via `history.pushState`;
+`popstate` rebuilds state from query params (parse them into the state object.
+Assigning a `URLSearchParams` directly breaks `state.q`). Sort is also remembered
+in `localStorage['harbor_sort']` when the URL carries no sort.
 
 ### Page view modes (container / full)
 

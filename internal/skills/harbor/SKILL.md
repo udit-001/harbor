@@ -38,5 +38,5 @@ For an HTML page that needs a shared stylesheet or script, write it with `harbor
 
 ## Find artifacts or run the dashboard
 
-- Use `harbor search "<query>"` for a topic, `harbor page list --help` for filters, and `harbor page read <slug>` for the record.
+- Use `harbor search "<query>"` for a topic, `harbor page list --help` for filters and sort order, and `harbor page read <slug>` for the record.
 - Run `harbor start` and use the URL it prints. Run `harbor stop` when asked to stop the dashboard.

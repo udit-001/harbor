@@ -31,7 +31,7 @@ archived.
 
 `harbor start` serves the dashboard locally:
 
-- **Find** — sidebar of workspaces and tags, status pills, live full-text search
+- **Find** — sidebar of workspaces and tags, status pills, file-type filter, sort, live full-text search
 - **Read** — container ⇄ full page view, prev/next within the current set
 - **Comment** — anchored feedback: select text or an element in an HTML page
 - **Review** — the what-changed walkthrough replays recorded `harbor change` entries

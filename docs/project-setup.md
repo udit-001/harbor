@@ -49,7 +49,7 @@ harbor build --no-css              # Go only; skip both generation steps
 | Change | Start here |
 | --- | --- |
 | Commands, configuration, or daemon lifecycle | `cmd/harbor/` is the entry point. `internal/cli/` owns Cobra commands, `internal/config/` owns config and PID-file paths, and `internal/server/server.go` owns the loopback listener. |
-| Import, indexing, or stored artifacts | `internal/extract/` owns format detection and text extraction. `internal/artifacts/` owns managed-file paths and staging. `internal/db/` owns SQLite metadata, workspace bindings, and full-text search. |
+| Import, indexing, or stored artifacts | `internal/extract/` owns format detection and text extraction. `internal/artifacts/` owns managed-file paths and staging. `internal/db/` owns SQLite metadata, workspace bindings, page filters and sorting, facet counts, and full-text search. |
 | HTTP routes and live updates | `internal/server/mux.go` registers routes; test handlers through `server.NewMux`. `internal/server/events.go` brokers live updates and navigation. |
 | Dashboard, previews, or PWA | `internal/render/library.go` and `pageview.go` build the main screens; `frame.templ` and `views.templ` cover the templ screens. `internal/web/` embeds CSS, icons, the manifest, and the service worker. |
 | Agent skill or schema | `internal/skills/harbor/SKILL.md` is the bundled workflow. `internal/migrate/` contains goose SQL migrations; add a new migration for schema changes and leave applied migrations intact. |
