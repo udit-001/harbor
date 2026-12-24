@@ -64,6 +64,7 @@ harbor page add results.log --format text
 harbor page list
 harbor page list --workspace finance --status published
 harbor page list --tag finance --search "quarterly totals"
+harbor page list --format markdown --sort created --json
 harbor page read <slug>
 harbor page read <slug> --json
 harbor page update <slug> --description "Revised totals"

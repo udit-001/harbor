@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -89,7 +90,7 @@ Examples:
 		formatFlag, _ := cmd.Flags().GetString("format")
 		format := extract.ArtifactFormat(source, formatFlag)
 		if !extract.ValidArtifactFormat(format) {
-			return fmt.Errorf("cannot determine format of %q\n  Supported: html, markdown, pdf, text, svg, image, excalidraw\n  Or pass --format explicitly", source)
+			return fmt.Errorf("cannot determine format of %q\n  Supported: %s\n  Or pass --format explicitly", source, formatChoices())
 		}
 
 		data, err := os.ReadFile(source)
@@ -140,11 +141,11 @@ Examples:
 var pageListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List library pages",
-	Long: `List pages. Filter by --workspace, --tag, --status (draft/published/archived),
-or search the full text with --search.
+	Long: `List library pages. Filter with --workspace, --tag, --status, --format,
+or --search; order with --sort and --dir.
 
 Examples:
-  harbor page list
+  harbor page list --format markdown --sort created --json
   harbor page list --workspace income-tracker --status published
   harbor page list --search "totals chart"`,
 	Args: cobra.NoArgs,
@@ -154,9 +155,17 @@ Examples:
 		workspace, _ := cmd.Flags().GetString("workspace")
 		tag, _ := cmd.Flags().GetString("tag")
 		search, _ := cmd.Flags().GetString("search")
+		format, _ := cmd.Flags().GetString("format")
+		sortFlag, _ := cmd.Flags().GetString("sort")
+		dirFlag, _ := cmd.Flags().GetString("dir")
+		if err := validatePageListFlags(format, sortFlag, dirFlag); err != nil {
+			return err
+		}
+		sortKey, dir := db.NormalizePageSort(sortFlag, dirFlag)
 
 		pages, err := s.ListPages(db.PageFilter{
-			Status: status, WorkspaceSlug: workspace, TagName: tag, Query: search,
+			Status: status, WorkspaceSlug: workspace, TagName: tag,
+			Format: format, Query: search, Sort: sortKey, Dir: dir,
 		})
 		if err != nil {
 			return formatError("failed to list pages", err)
@@ -165,7 +174,7 @@ Examples:
 		if jsonEnabled(cmd) {
 			return printPagesJSON(s, pages)
 		}
-		return printPagesTable(s, pages)
+		return printPagesTable(s, pages, sortKey)
 	},
 }
 
@@ -336,6 +345,67 @@ Examples:
 	},
 }
 
+// formatChoices renders the closed artifact-format vocabulary. Flag help,
+// validation errors, and page add's inference failure share it so the accepted
+// list cannot drift from extract.
+func formatChoices() string {
+	return strings.Join(extract.AllArtifactFormats, ", ")
+}
+
+// pageSortChoices renders the accepted --sort keys. A key whose label differs
+// from its name carries the label so "feedback" reads as its meaning.
+func pageSortChoices() string {
+	parts := make([]string, len(db.PageSortOptions))
+	for i, o := range db.PageSortOptions {
+		parts[i] = o.Key
+		if !strings.EqualFold(o.Label, o.Key) {
+			parts[i] += " (" + o.Label + ")"
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// pageSortDirDefault names the omitted --dir outcome from the options'
+// natural directions.
+func pageSortDirDefault() string {
+	var asc []string
+	for _, o := range db.PageSortOptions {
+		if o.Dir == db.PageSortAsc {
+			asc = append(asc, o.Key)
+		}
+	}
+	if len(asc) == 0 {
+		return db.PageSortDesc
+	}
+	return strings.Join(asc, ", ") + " asc, others desc"
+}
+
+// validatePageListFlags rejects values outside the domain vocabulary at the
+// CLI boundary. Unlike the dashboard URL, which normalizes unknown values for
+// old links, the caller here is an agent: a typo must not silently become "all
+// formats" or the default order.
+func validatePageListFlags(format, sortKey, dir string) error {
+	if format != "" && !extract.ValidArtifactFormat(format) {
+		return fmt.Errorf("invalid --format %q\n  Valid: %s", format, formatChoices())
+	}
+	if sortKey != "" {
+		ok := false
+		for _, o := range db.PageSortOptions {
+			if o.Key == sortKey {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("invalid --sort %q\n  Valid: %s", sortKey, pageSortChoices())
+		}
+	}
+	if dir != "" && dir != db.PageSortAsc && dir != db.PageSortDesc {
+		return fmt.Errorf("invalid --dir %q\n  Valid: %s, %s", dir, db.PageSortAsc, db.PageSortDesc)
+	}
+	return nil
+}
+
 func init() {
 	rootCmd.AddCommand(pageCmd)
 	pageCmd.AddCommand(pageAddCmd)
@@ -344,7 +414,7 @@ func init() {
 	pageCmd.AddCommand(pageUpdateCmd)
 	pageCmd.AddCommand(pageDeleteCmd)
 	pageAddCmd.Flags().String("workspace", "", "Workspace name (required)")
-	pageAddCmd.Flags().String("format", "", "Artifact format override: html, markdown, pdf, text, svg, image, excalidraw (default: inferred from the source file)")
+	pageAddCmd.Flags().String("format", "", "Artifact format override: "+formatChoices()+" (default: inferred from the source file)")
 	pageAddCmd.Flags().String("title", "", "Page title (default: the source filename)")
 	pageAddCmd.Flags().String("description", "", "What the page shows (reader summary)")
 	pageAddCmd.Flags().String("context", "", "Where it came from / why it exists (provenance)")
@@ -352,6 +422,9 @@ func init() {
 	pageListCmd.Flags().String("status", "", "Filter by status: draft, published, archived")
 	pageListCmd.Flags().String("workspace", "", "Filter by workspace name")
 	pageListCmd.Flags().String("tag", "", "Filter by tag name")
+	pageListCmd.Flags().String("format", "", "Filter by artifact format: "+formatChoices())
+	pageListCmd.Flags().String("sort", "", "Sort by: "+pageSortChoices()+"; default: "+db.PageSortUpdated)
+	pageListCmd.Flags().String("dir", "", "Sort direction: "+db.PageSortAsc+", "+db.PageSortDesc+" (default: "+pageSortDirDefault()+")")
 	pageListCmd.Flags().String("search", "", "Full-text search across title, description, context, body, and tag descriptions")
 	pageUpdateCmd.Flags().String("title", "", "Replace the page title (slug stays stable)")
 	pageUpdateCmd.Flags().String("description", "", "Replace the page description")
@@ -362,6 +435,10 @@ func init() {
 }
 
 func printPagesJSON(s *db.Store, pages []db.Page) error {
+	open, err := s.OpenCommentCounts()
+	if err != nil {
+		return formatError("failed to read open comments", err)
+	}
 	out := make([]map[string]any, 0, len(pages))
 	for _, p := range pages {
 		tags, err := s.TagsForPage(p.Slug)
@@ -369,7 +446,7 @@ func printPagesJSON(s *db.Store, pages []db.Page) error {
 			return formatError("failed to read page tags", err)
 		}
 		ws, _ := s.GetWorkspace(p.WorkspaceID)
-		out = append(out, pageMap(p, ws.Name, tags))
+		out = append(out, pageMap(p, ws.Name, tags, open[p.Slug]))
 	}
 	printJSON(out)
 	return nil
@@ -384,28 +461,33 @@ func printPageJSON(s *db.Store, page db.Page, tags ...db.Tag) error {
 			return formatError("failed to read page tags", err)
 		}
 	}
-	printJSON(pageMap(page, ws.Name, tags))
+	open, err := s.OpenCommentCounts()
+	if err != nil {
+		return formatError("failed to read open comments", err)
+	}
+	printJSON(pageMap(page, ws.Name, tags, open[page.Slug]))
 	return nil
 }
 
-func pageMap(p db.Page, workspace string, tags []db.Tag) map[string]any {
+func pageMap(p db.Page, workspace string, tags []db.Tag, openComments int) map[string]any {
 	return map[string]any{
-		"slug":        p.Slug,
-		"managedPath": artifacts.Path(serverid.DataDir(), workspace, p.Slug, p.Format),
-		"title":       p.Title,
-		"workspace":   workspace,
-		"format":      p.Format,
-		"status":      p.Status,
-		"tags":        tagNames(tags),
-		"description": p.Description,
-		"context":     p.Context,
-		"originPath":  p.OriginPath,
-		"updatedAt":   p.UpdatedAt,
-		"createdAt":   p.CreatedAt,
+		"slug":         p.Slug,
+		"managedPath":  artifacts.Path(serverid.DataDir(), workspace, p.Slug, p.Format),
+		"title":        p.Title,
+		"workspace":    workspace,
+		"format":       p.Format,
+		"status":       p.Status,
+		"tags":         tagNames(tags),
+		"description":  p.Description,
+		"context":      p.Context,
+		"originPath":   p.OriginPath,
+		"updatedAt":    p.UpdatedAt,
+		"createdAt":    p.CreatedAt,
+		"openComments": openComments,
 	}
 }
 
-func printPagesTable(s *db.Store, pages []db.Page) error {
+func printPagesTable(s *db.Store, pages []db.Page, sortKey string) error {
 	if len(pages) == 0 {
 		fmt.Println()
 		fmt.Println("  No pages found. Import one with:")
@@ -414,6 +496,25 @@ func printPagesTable(s *db.Store, pages []db.Page) error {
 		fmt.Println()
 		return nil
 	}
+	showOpen := sortKey == db.PageSortFeedback
+	var open map[string]int
+	if showOpen {
+		var err error
+		open, err = s.OpenCommentCounts()
+		if err != nil {
+			return formatError("failed to read open comments", err)
+		}
+	}
+	dateHeader := "UPDATED"
+	if sortKey == db.PageSortCreated {
+		dateHeader = "CREATED"
+	}
+	header := []string{"SLUG", "TITLE", "WORKSPACE", "FORMAT", "STATUS", "TAGS"}
+	if showOpen {
+		header = append(header, "OPEN")
+	}
+	header = append(header, dateHeader)
+
 	rows := make([][]string, 0, len(pages))
 	for _, p := range pages {
 		tags, err := s.TagsForPage(p.Slug)
@@ -421,18 +522,25 @@ func printPagesTable(s *db.Store, pages []db.Page) error {
 			return formatError("failed to read page tags", err)
 		}
 		ws, _ := s.GetWorkspace(p.WorkspaceID)
-		rows = append(rows, []string{
+		row := []string{
 			p.Slug,
 			strings.ReplaceAll(p.Title, "\n", " "),
 			ws.Name,
 			p.Format,
 			p.Status,
 			"[" + strings.Join(tagNames(tags), ", ") + "]",
-			formatDateShort(p.UpdatedAt),
-		})
+		}
+		if showOpen {
+			row = append(row, strconv.Itoa(open[p.Slug]))
+		}
+		date := p.UpdatedAt
+		if sortKey == db.PageSortCreated {
+			date = p.CreatedAt
+		}
+		rows = append(rows, append(row, formatDateShort(date)))
 	}
 	fmt.Println()
-	fmt.Print(formatTable([]string{"SLUG", "TITLE", "WORKSPACE", "FORMAT", "STATUS", "TAGS", "UPDATED"}, rows))
+	fmt.Print(formatTable(header, rows))
 	fmt.Println()
 	return nil
 }

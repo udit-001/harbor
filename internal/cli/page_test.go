@@ -467,3 +467,158 @@ func TestSearchCommandRejectsAQueryWithNoWords(t *testing.T) {
 		t.Fatal("expected an error for a whitespace-only search")
 	}
 }
+
+// seedPageListFixture creates three pages with distinct formats, titles,
+// creation times, and open-comment counts so list filters, sorts, and derived
+// output fields have observable differences.
+func seedPageListFixture(t *testing.T, store *db.Store) {
+	t.Helper()
+	home := testenv.Sandbox(t)
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+	src := writeBodyFile(t, "<html><body>body</body></html>")
+	add := func(title, format string) {
+		t.Helper()
+		runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", title, "--format", format}, store)
+		time.Sleep(10 * time.Millisecond)
+	}
+	add("Zebra Notes", "html")
+	add("apple Notes", "markdown")
+	add("Mango Report", "pdf")
+	// Bump zebra's updated_at so default order differs from created order.
+	runWithStore(t, []string{"page", "update", "zebra-notes", "--description", "fresh"}, store)
+
+	for _, c := range []struct {
+		slug string
+		body string
+	}{
+		{"apple-notes", "first"}, {"apple-notes", "second"}, {"zebra-notes", "only"},
+	} {
+		if _, err := store.CreateComment(c.slug, "", "", "general", c.body); err != nil {
+			t.Fatalf("seed comment on %s: %v", c.slug, err)
+		}
+	}
+}
+
+func listPageRowsJSON(t *testing.T, store *db.Store, extra ...string) []map[string]any {
+	t.Helper()
+	args := append([]string{"page", "list", "--json"}, extra...)
+	out := runWithStore(t, args, store)
+	var rows []map[string]any
+	if err := json.Unmarshal([]byte(out), &rows); err != nil {
+		t.Fatalf("page list --json parse: %v\n%s", err, out)
+	}
+	return rows
+}
+
+func listSlugs(rows []map[string]any) []string {
+	slugs := make([]string, len(rows))
+	for i, r := range rows {
+		slugs[i], _ = r["slug"].(string)
+	}
+	return slugs
+}
+
+func TestPageListFormatSortAndDerivedOutput(t *testing.T) {
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	seedPageListFixture(t, store)
+
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"format filter", []string{"--format", "markdown"}, "apple-notes"},
+		{"default updated desc", nil, "zebra-notes,mango-report,apple-notes"},
+		{"created desc", []string{"--sort", "created"}, "mango-report,apple-notes,zebra-notes"},
+		{"created asc", []string{"--sort", "created", "--dir", "asc"}, "zebra-notes,apple-notes,mango-report"},
+		{"title natural asc", []string{"--sort", "title"}, "apple-notes,mango-report,zebra-notes"},
+		{"title desc", []string{"--sort", "title", "--dir", "desc"}, "zebra-notes,mango-report,apple-notes"},
+		{"feedback desc", []string{"--sort", "feedback"}, "apple-notes,zebra-notes,mango-report"},
+		{"feedback asc", []string{"--sort", "feedback", "--dir", "asc"}, "mango-report,zebra-notes,apple-notes"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := strings.Join(listSlugs(listPageRowsJSON(t, store, tc.args...)), ",")
+			if got != tc.want {
+				t.Errorf("page list %v slugs = %q, want %q", tc.args, got, tc.want)
+			}
+		})
+	}
+
+	// JSON carries the ordering keys: full timestamps and open comment counts.
+	rows := listPageRowsJSON(t, store, "--sort", "feedback")
+	var open []float64
+	for _, r := range rows {
+		if s, _ := r["createdAt"].(string); s == "" {
+			t.Errorf("row %v missing createdAt", r["slug"])
+		}
+		if s, _ := r["updatedAt"].(string); s == "" {
+			t.Errorf("row %v missing updatedAt", r["slug"])
+		}
+		n, _ := r["openComments"].(float64)
+		open = append(open, n)
+	}
+	if len(open) != 3 || open[0] != 2 || open[1] != 1 || open[2] != 0 {
+		t.Errorf("openComments = %v, want [2 1 0] in feedback order", open)
+	}
+	read := runWithStore(t, []string{"page", "read", "apple-notes", "--json"}, store)
+	var single map[string]any
+	if err := json.Unmarshal([]byte(read), &single); err != nil {
+		t.Fatalf("page read --json parse: %v\n%s", err, read)
+	}
+	if n, _ := single["openComments"].(float64); n != 2 {
+		t.Errorf("page read openComments = %v, want 2", single["openComments"])
+	}
+
+	// Table columns follow the ordering key.
+	created := runWithStore(t, []string{"page", "list", "--sort", "created"}, store)
+	if !strings.Contains(created, "CREATED") || strings.Contains(created, "UPDATED") {
+		t.Errorf("created-sort table should show CREATED, not UPDATED:\n%s", created)
+	}
+	feedback := runWithStore(t, []string{"page", "list", "--sort", "feedback"}, store)
+	if !strings.Contains(feedback, "OPEN") {
+		t.Errorf("feedback-sort table should show OPEN counts:\n%s", feedback)
+	}
+	appleIdx := strings.Index(feedback, "apple-notes")
+	zebraIdx := strings.Index(feedback, "zebra-notes")
+	mangoIdx := strings.Index(feedback, "mango-report")
+	if appleIdx < 0 || zebraIdx < 0 || mangoIdx < 0 || !(appleIdx < zebraIdx && zebraIdx < mangoIdx) {
+		t.Errorf("feedback table order wrong:\n%s", feedback)
+	}
+}
+
+func TestPageListRejectsUnknownFilterSortValues(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+	src := writeBodyFile(t, "<html><body>body</body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "One"}, store)
+
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"format", []string{"page", "list", "--format", "zip"}, "html, markdown, pdf, text, svg, image, excalidraw"},
+		{"sort", []string{"page", "list", "--sort", "bogus"}, "updated, created, title, feedback"},
+		{"dir", []string{"page", "list", "--dir", "sideways"}, "asc, desc"},
+	}
+	for _, tc := range cases {
+		out, err := runWithStoreErr(t, tc.args, store)
+		if err == nil {
+			t.Fatalf("%s accepted invalid value, output:\n%s", tc.name, out)
+		}
+		if !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s error %q missing valid values %q", tc.name, err.Error(), tc.want)
+		}
+		if strings.Contains(out, "SLUG") || strings.Contains(out, "one") {
+			t.Errorf("%s printed rows before rejecting the flag:\n%s", tc.name, out)
+		}
+	}
+}
