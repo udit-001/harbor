@@ -21,7 +21,7 @@ func TestPageAssetsServesFromPageWorkspace(t *testing.T) {
 	if err := os.WriteFile(src, []byte("<html><body>x</body></html>"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.store.CreatePage(wsID, "asset page", "", "", "", "", src, "", nil); err != nil {
+	if _, err := env.createPage(wsID, "asset page", "", "", "", "", src, "", nil); err != nil {
 		t.Fatal(err)
 	}
 

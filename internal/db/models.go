@@ -22,12 +22,14 @@ const (
 	PageStatusArchived  = "archived"
 )
 
-// Page is the atomic artifact in harbor: a standalone HTML page the agent
-// produced, imported into a managed store and owned by exactly one workspace.
-// Title is required and drives the stable slug; the slug never changes on
-// rename. Description describes what the page shows; Context describes where it
-// came from / why it exists — both are searchable provenance. OriginPath is a
-// soft, informational breadcrumb (never dereferenced).
+// Page is the atomic artifact in harbor: a standalone file the agent produced,
+// imported into a managed store and owned by exactly one workspace. Title is
+// the required display label. Slug is the library-wide stable handle; a caller
+// supplies it explicitly or derives it from the title at creation, and it never
+// changes on rename. Description describes what the page shows; Context
+// describes where it came from / why it exists — both are searchable
+// provenance. OriginPath is a soft, informational breadcrumb (never
+// dereferenced).
 type Page struct {
 	ID          int64  `db:"id" json:"id"`
 	Slug        string `db:"slug" json:"slug"`

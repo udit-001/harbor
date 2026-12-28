@@ -53,13 +53,14 @@ harbor workspace delete <name> --force              # Skip the prompt
 
 ## Import, revise, or download a page
 
-A page holds one artifact: HTML, Markdown, plain text, PDF, SVG, an image, or an Excalidraw drawing. Import into an existing workspace; Harbor copies the file and indexes the text it can extract. Use `--format` when inference chooses the wrong format. Create tags before applying them; `harbor tag create <name> --description <purpose>` records what the tag groups.
+A page holds one artifact: HTML, Markdown, plain text, PDF, SVG, an image, or an Excalidraw drawing. Import into an existing workspace; Harbor copies the file and indexes the text it can extract. Use `--format` when inference chooses the wrong format. The title is display text. The slug is the library-wide handle used in URLs and commands. If another page already uses the title's slug, keep the title and pass `--slug <handle>`. Create tags before applying them; `harbor tag create <name> --description <purpose>` records what the tag groups.
 
 ```bash
 harbor page add notes.md --description "Experiment results"
 harbor page add diagram.png --workspace design
 harbor page add report.html --workspace finance --title "Q3 Report" \
     --description "Quarterly totals" --context "Prototype v2" --tag finance
+harbor page add overview.html --workspace finance --title "Overview" --slug finance-overview
 harbor page add results.log --format text
 harbor page list
 harbor page list --workspace finance --status published

@@ -13,7 +13,7 @@ import (
 func TestLibrarySaysItFailedInsteadOfShowingZeroPages(t *testing.T) {
 	env := newTestEnv(t)
 	wsID := env.workspaceID(t)
-	if _, err := env.store.CreatePage(wsID, "Real Page", "", "", "", "html", "", "body", nil); err != nil {
+	if _, err := env.createPage(wsID, "Real Page", "", "", "", "html", "", "body", nil); err != nil {
 		t.Fatalf("seed page: %v", err)
 	}
 

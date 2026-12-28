@@ -52,12 +52,17 @@ func TestNotFoundErrorsAreClean(t *testing.T) {
 	}
 
 	// A page create conflict check still works after the sentinel swap.
-	if _, err := s.CreatePage(wsID, "A", "d", "", "", "", "/o.html", "body", nil); err != nil {
+	if _, err := createPage(s, wsID, "A", "d", "", "", "", "/o.html", "body", nil); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
-	if _, err := s.CreatePage(wsID, "A", "d", "", "", "", "/o.html", "body", nil); err == nil {
+	if _, err := createPage(s, wsID, "A", "d", "", "", "", "/o.html", "body", nil); err == nil {
 		t.Fatal("duplicate slug should fail")
-	} else if !errors.As(err, new(*SlugTakenError)) {
-		t.Errorf("duplicate slug error = %v, want *SlugTakenError", err)
+	} else {
+		var taken *SlugTakenError
+		if !errors.As(err, &taken) {
+			t.Errorf("duplicate slug error = %v, want *SlugTakenError", err)
+		} else if taken.Workspace != "ws" {
+			t.Errorf("SlugTakenError.Workspace = %q, want ws", taken.Workspace)
+		}
 	}
 }

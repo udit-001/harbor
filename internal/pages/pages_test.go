@@ -86,8 +86,9 @@ func TestCreateWritesFileRowAndTags(t *testing.T) {
 	}
 }
 
-// A title's slug is unique across workspaces, so importing a second page with
-// the same title must not touch the page that already owns the slug.
+// A title's derived slug is unique across workspaces, so a second page with
+// the same title and no explicit slug must not touch the page that already
+// owns the slug.
 func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	w, store, dataDir := newWriter(t)
 	first := seedWorkspace(t, store, "first")
@@ -106,8 +107,8 @@ func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	if !errors.As(err, &taken) {
 		t.Fatalf("second create error = %v, want a SlugTakenError", err)
 	}
-	if taken.Slug != "totals-chart" {
-		t.Fatalf("SlugTakenError.Slug = %q, want totals-chart", taken.Slug)
+	if taken.Slug != "totals-chart" || taken.Workspace != "first" {
+		t.Fatalf("SlugTakenError = %+v, want slug totals-chart in first", taken)
 	}
 
 	if got := servedFile(t, dataDir, "first", "totals-chart", "html"); !strings.Contains(got, "alpha original") {
@@ -123,6 +124,57 @@ func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	found, err := store.ListPages(db.PageFilter{Query: "alpha"})
 	if err != nil || len(found) != 1 {
 		t.Fatalf("search for the original body = %d hits (%v), want 1", len(found), err)
+	}
+}
+
+// The same title can live in two workspaces when each page has its own slug.
+// The explicit slug is normalized once, and title stays untouched.
+func TestCreateExplicitSlugAllowsSameTitleInAnotherWorkspace(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	first := seedWorkspace(t, store, "first")
+	second := seedWorkspace(t, store, "second")
+
+	firstPage, err := w.Create(Create{
+		Workspace: first, Title: "overview", Source: "/src/a.html", Format: "html", Data: html("first body"),
+	})
+	if err != nil {
+		t.Fatalf("first create: %v", err)
+	}
+	secondPage, err := w.Create(Create{
+		Workspace: second, Slug: "Second Overview", Title: "overview",
+		Source: "/src/b.html", Format: "html", Data: html("second body"),
+	})
+	if err != nil {
+		t.Fatalf("second create with explicit slug: %v", err)
+	}
+
+	if firstPage.Slug != "overview" || secondPage.Slug != "second-overview" {
+		t.Fatalf("slugs = %q, %q; want overview, second-overview", firstPage.Slug, secondPage.Slug)
+	}
+	if firstPage.Title != "overview" || secondPage.Title != "overview" {
+		t.Fatalf("titles = %q, %q; want overview, overview", firstPage.Title, secondPage.Title)
+	}
+	if got := servedFile(t, dataDir, "first", "overview", "html"); !strings.Contains(got, "first body") {
+		t.Fatalf("first served file = %q", got)
+	}
+	if got := servedFile(t, dataDir, "second", "second-overview", "html"); !strings.Contains(got, "second body") {
+		t.Fatalf("second served file = %q", got)
+	}
+}
+
+func TestCreateRejectsExplicitSlugWithNoHandle(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	_, err := w.Create(Create{
+		Workspace: ws, Slug: "---", Title: "overview",
+		Source: "/src/a.html", Format: "html", Data: html("body"),
+	})
+	if err == nil || !strings.Contains(err.Error(), "page slug") {
+		t.Fatalf("create error = %v, want an invalid page slug error", err)
+	}
+	if _, statErr := os.Stat(artifacts.WorkspaceDir(dataDir, "ws")); !os.IsNotExist(statErr) {
+		t.Fatalf("invalid slug left a workspace dir behind: %v", statErr)
 	}
 }
 

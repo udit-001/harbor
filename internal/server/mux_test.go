@@ -49,6 +49,11 @@ func newTestEnv(t *testing.T) *testEnv {
 	return &testEnv{store: store, mux: NewMux(store, dataDir, false), wsDir: wsDir, dataDir: dataDir}
 }
 
+// createPage seeds a page with a slug derived from the title.
+func (e *testEnv) createPage(wsID int64, title, description, context, status, format, originPath, bodyText string, tagNames []string) (db.Page, error) {
+	return e.store.CreatePage(wsID, db.Slugify(title), title, description, context, status, format, originPath, bodyText, tagNames)
+}
+
 func (e *testEnv) get(t *testing.T, target string) *httptest.ResponseRecorder {
 	t.Helper()
 	return e.serve(newRequest("GET", target, nil))
@@ -165,7 +170,7 @@ func TestPWAStaticRoutes(t *testing.T) {
 
 func TestPWAAppPages(t *testing.T) {
 	env := newTestEnv(t)
-	page, err := env.store.CreatePage(env.workspaceID(t), "PWA test", "", "", "", "", "", "", nil)
+	page, err := env.createPage(env.workspaceID(t), "PWA test", "", "", "", "", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +237,7 @@ func TestLibraryListsSeededPages(t *testing.T) {
 	if _, err := env.store.CreateTag("finance", "money"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.store.CreatePage(wsID, "Revenue Deep Dive", "quarterly analysis", "board", "", "",
+	if _, err := env.createPage(wsID, "Revenue Deep Dive", "quarterly analysis", "board", "", "",
 		"", "revenue hero body", []string{"finance"}); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
@@ -276,7 +281,7 @@ func TestPageViewAndRaw(t *testing.T) {
 	wsID := env.workspaceID(t)
 
 	const html = `<!doctype html><html><head><title>deep</title></head><body><h1>Revenue Deep Dive</h1><p>raw hero</p></body></html>`
-	if _, err := env.store.CreatePage(wsID, "Revenue Deep Dive", "quarterly", "board", "", "", "", "raw hero", nil); err != nil {
+	if _, err := env.createPage(wsID, "Revenue Deep Dive", "quarterly", "board", "", "", "", "raw hero", nil); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
 	// Managed file byte-for-byte (no injection/restyle): the server serves it as-is.
@@ -318,7 +323,7 @@ func TestSVGPageViewRoutes(t *testing.T) {
 	wsID := env.workspaceID(t)
 
 	const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2400 1200"><rect width="2400" height="1200" fill="#fff"/><circle cx="600" cy="600" r="300" fill="#5e81ac"/></svg>`
-	if _, err := env.store.CreatePage(wsID, "Morning Loop", "", "", "published", "svg", "", "", nil); err != nil {
+	if _, err := env.createPage(wsID, "Morning Loop", "", "", "published", "svg", "", "", nil); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
 	dir := filepath.Join(env.dataDir, "store", "alpha")
@@ -385,7 +390,7 @@ func TestPageDownload(t *testing.T) {
 		{"image", ".bin", "unrecognized image bytes"},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
-			page, err := env.store.CreatePage(wsID, "Download "+tc.ext, "", "", "", tc.format, "", "", nil)
+			page, err := env.createPage(wsID, "Download "+tc.ext, "", "", "", tc.format, "", "", nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -412,11 +417,11 @@ func TestPageDownload(t *testing.T) {
 		})
 	}
 
-	missingFile, err := env.store.CreatePage(wsID, "Missing File", "", "", "", "html", "", "", nil)
+	missingFile, err := env.createPage(wsID, "Missing File", "", "", "", "html", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	unreadableFile, err := env.store.CreatePage(wsID, "Unreadable File", "", "", "", "html", "", "", nil)
+	unreadableFile, err := env.createPage(wsID, "Unreadable File", "", "", "", "html", "", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -457,7 +462,7 @@ func TestPageDownloadLookupFailure(t *testing.T) {
 func TestSearchAPIOverPages(t *testing.T) {
 	env := newTestEnv(t)
 	wsID := env.workspaceID(t)
-	if _, err := env.store.CreatePage(wsID, "Machine Learning Roadmap", "linear algebra first", "career", "", "", "", "linear algebra body", nil); err != nil {
+	if _, err := env.createPage(wsID, "Machine Learning Roadmap", "linear algebra first", "career", "", "", "", "linear algebra body", nil); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
 

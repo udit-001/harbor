@@ -39,7 +39,7 @@ func TestLibraryFirstPaintHonorsFormatAndSort(t *testing.T) {
 		{"apple Notes", "markdown", "draft"},
 		{"Mango Report", "pdf", "draft"},
 	} {
-		if _, err := env.store.CreatePage(wsID, p.title, "", "", p.status, p.format, "", "body", nil); err != nil {
+		if _, err := env.createPage(wsID, p.title, "", "", p.status, p.format, "", "body", nil); err != nil {
 			t.Fatalf("seed %s: %v", p.title, err)
 		}
 	}
@@ -108,7 +108,7 @@ func TestLibraryFirstPaintScopedFacetCounts(t *testing.T) {
 		{"Markdown Draft", "markdown", "draft"},
 		{"PDF Pub", "pdf", "published"},
 	} {
-		if _, err := env.store.CreatePage(wsID, p.title, "", "", p.status, p.format, "", "body", nil); err != nil {
+		if _, err := env.createPage(wsID, p.title, "", "", p.status, p.format, "", "body", nil); err != nil {
 			t.Fatalf("seed %s: %v", p.title, err)
 		}
 	}
@@ -160,7 +160,7 @@ func TestPagesAPIFormatAndSort(t *testing.T) {
 		{"apple Notes", "markdown"},
 		{"Mango Report", "pdf"},
 	} {
-		if _, err := env.store.CreatePage(wsID, p.title, "", "", "", p.format, "", "body", nil); err != nil {
+		if _, err := env.createPage(wsID, p.title, "", "", "", p.format, "", "body", nil); err != nil {
 			t.Fatalf("seed %s: %v", p.title, err)
 		}
 	}

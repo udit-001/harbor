@@ -142,10 +142,10 @@ func TestTxRollsBackEveryWriteInTheBlock(t *testing.T) {
 	ws := seedWorkspace(t, store, "tx-ws")
 
 	err := store.Tx(func(tx *Store) error {
-		if _, err := tx.CreatePage(ws.Workspace().ID, "rolled back", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
+		if _, err := createPage(tx, ws.Workspace().ID, "rolled back", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
 			return err
 		}
-		if _, err := tx.CreatePage(ws.Workspace().ID, "second insert", "", "", "", "html", "/src/b.html", "body", nil); err != nil {
+		if _, err := createPage(tx, ws.Workspace().ID, "second insert", "", "", "", "html", "/src/b.html", "body", nil); err != nil {
 			return err
 		}
 		return errors.New("abort the block")
@@ -167,11 +167,11 @@ func TestTxJoinsAnOuterTransaction(t *testing.T) {
 	ws := seedWorkspace(t, store, "tx-ws")
 
 	err := store.Tx(func(tx *Store) error {
-		if _, err := tx.CreatePage(ws.Workspace().ID, "outer page", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
+		if _, err := createPage(tx, ws.Workspace().ID, "outer page", "", "", "", "html", "/src/a.html", "body", nil); err != nil {
 			return err
 		}
 		if err := tx.Tx(func(inner *Store) error {
-			_, err := inner.CreatePage(ws.Workspace().ID, "inner page", "", "", "", "html", "/src/b.html", "body", nil)
+			_, err := createPage(inner, ws.Workspace().ID, "inner page", "", "", "", "html", "/src/b.html", "body", nil)
 			return err
 		}); err != nil {
 			return err

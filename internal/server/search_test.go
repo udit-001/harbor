@@ -17,7 +17,7 @@ import (
 func TestSearchAPIToleratesPunctuation(t *testing.T) {
 	env := newTestEnv(t)
 	wsID := env.workspaceID(t)
-	if _, err := env.store.CreatePage(wsID, "Cpp Notes", "", "", "", "html", "", "templates and RAII in modern c++", nil); err != nil {
+	if _, err := env.createPage(wsID, "Cpp Notes", "", "", "", "html", "", "templates and RAII in modern c++", nil); err != nil {
 		t.Fatalf("seed page: %v", err)
 	}
 
@@ -41,7 +41,7 @@ func TestLibraryFirstPaintNarrowsBySearch(t *testing.T) {
 		"Alpha Page": "quarterly totals across regions",
 		"Beta Page":  "unrelated words only",
 	} {
-		if _, err := env.store.CreatePage(wsID, title, "", "", "", "html", "", body, nil); err != nil {
+		if _, err := env.createPage(wsID, title, "", "", "", "html", "", body, nil); err != nil {
 			t.Fatalf("seed %q: %v", title, err)
 		}
 	}
@@ -72,10 +72,10 @@ func TestPagesAPIAnswersSearchBoxFromTheIndex(t *testing.T) {
 	wsID := env.workspaceID(t)
 	// "quarterly" appears in this page's body and nowhere else: not in a title,
 	// a description, a tag, or a workspace name.
-	if _, err := env.store.CreatePage(wsID, "Alpha Page", "a chart", "", "", "html", "", "quarterly totals across regions", nil); err != nil {
+	if _, err := env.createPage(wsID, "Alpha Page", "a chart", "", "", "html", "", "quarterly totals across regions", nil); err != nil {
 		t.Fatalf("seed alpha: %v", err)
 	}
-	if _, err := env.store.CreatePage(wsID, "Beta Page", "", "", "", "html", "", "unrelated words only", nil); err != nil {
+	if _, err := env.createPage(wsID, "Beta Page", "", "", "", "html", "", "unrelated words only", nil); err != nil {
 		t.Fatalf("seed beta: %v", err)
 	}
 

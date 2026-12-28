@@ -16,7 +16,7 @@ description: Save or update artifacts worth sharing or keeping, including HTML, 
      --context "<where it came from or why it exists>"
    ```
 
-   Add `--tag <name>` for each applicable tag. Pass `--format` when Harbor cannot infer the format or infers the wrong one; see `harbor page add --help` or `harbor page update --help` for accepted values. Update an existing page in place with `harbor page update <slug> --file <file>`: its format follows the file, and its slug, tags, comments, and history stay attached. Harbor serves its managed copy, so push changes from your working file with this command to refresh the view and search index.
+   Add `--tag <name>` for each applicable tag. Pass `--format` when Harbor cannot infer the format or infers the wrong one; see `harbor page add --help` or `harbor page update --help` for accepted values. If another page already uses the title's slug, keep the title and pass `--slug <handle>`. Update an existing page in place with `harbor page update <slug> --file <file>`: its format follows the file, and its slug, tags, comments, and history stay attached. Harbor serves its managed copy, so push changes from your working file with this command to refresh the view and search index.
 4. **Verify and share.** Run `harbor page read <slug>` and check the recorded workspace and format. Set `--status published` with `harbor page update` when the artifact is ready to share. Give the human the slug or dashboard link.
 
 ## Workspace selection

@@ -14,7 +14,7 @@ import (
 func seedCommentPage(t *testing.T, env *testEnv) string {
 	t.Helper()
 	wsID := env.workspaceID(t)
-	if _, err := env.store.CreatePage(wsID, "Revenue Deep Dive", "quarterly", "board", "", "", "", "body", nil); err != nil {
+	if _, err := env.createPage(wsID, "Revenue Deep Dive", "quarterly", "board", "", "", "", "body", nil); err != nil {
 		t.Fatalf("create page: %v", err)
 	}
 	return "revenue-deep-dive"
@@ -275,7 +275,7 @@ func TestCommentPatchAnchorsKeepBody(t *testing.T) {
 func TestCommentPatchScopedToPage(t *testing.T) {
 	env := newTestEnv(t)
 	slug := seedCommentPage(t, env)
-	if _, err := env.store.CreatePage(env.workspaceID(t), "Other Page", "", "", "", "", "", "body", nil); err != nil {
+	if _, err := env.createPage(env.workspaceID(t), "Other Page", "", "", "", "", "", "body", nil); err != nil {
 		t.Fatalf("create second page: %v", err)
 	}
 	created := createAnchoredComment(t, env, slug)

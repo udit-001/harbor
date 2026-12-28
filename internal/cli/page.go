@@ -41,14 +41,18 @@ Example:
 }
 
 // pageWriteError turns a page-write failure into the operator's next command.
-// The common one is a slug clash: a title's slug is unique across every
-// workspace, so reusing a title conflicts with a page that already exists
-// rather than importing a second one.
+// The common one is a slug clash: a page slug is unique across every
+// workspace, so reusing a title conflicts with the page that owns the slug.
+// Keep the title and choose a distinct slug, or update the existing page.
 func pageWriteError(err error) error {
 	var taken *db.SlugTakenError
 	if errors.As(err, &taken) {
-		return fmt.Errorf("page %q already exists — a title's slug is unique across all workspaces\n  update it:  harbor page update %s --file <path>\n  or import with a different --title",
-			taken.Slug, taken.Slug)
+		where := "already exists"
+		if taken.Workspace != "" {
+			where = fmt.Sprintf("already exists in workspace %q", taken.Workspace)
+		}
+		return fmt.Errorf("page %q %s\n  update that page:  harbor page update %s --file <path>\n  or keep this title and import with a distinct slug:  harbor page add <source> --slug <new-slug>",
+			taken.Slug, where, taken.Slug)
 	}
 	return err
 }
@@ -65,9 +69,14 @@ The workspace must already exist — page add fails fast rather than auto-creati
 a typo workspace. It resolves through --workspace, the folder binding, the
 current workspace, or the only workspace.
 
+The title is display text. The slug is the library-wide handle used in URLs and
+commands. If the title's derived slug is already taken, pass --slug with a
+distinct handle instead of changing the title.
+
 Examples:
   harbor page add dashboard.html --workspace income-tracker --description "totals chart"
   harbor page add report.html --workspace finance --title "Q3 Report" --tag report --tag finance
+  harbor page add overview.html --workspace finance --slug finance-overview
   harbor page add diagram.png --description "system overview"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -89,6 +98,7 @@ Examples:
 		if title == "" {
 			title = strings.TrimSuffix(filepath.Base(source), filepath.Ext(source))
 		}
+		slug, _ := cmd.Flags().GetString("slug")
 
 		formatFlag, _ := cmd.Flags().GetString("format")
 		format := extract.ArtifactFormat(source, formatFlag)
@@ -110,6 +120,7 @@ Examples:
 
 		page, err := pages.NewWriter(s, serverid.DataDir()).Create(pages.Create{
 			Workspace:   wsRow,
+			Slug:        slug,
 			Title:       title,
 			Description: description,
 			Context:     context,
@@ -443,7 +454,8 @@ func init() {
 	pageCmd.AddCommand(pageDeleteCmd)
 	pageAddCmd.Flags().String("workspace", "", "Workspace name (default: folder binding, current, or only workspace)")
 	pageAddCmd.Flags().String("format", "", "Artifact format override: "+formatChoices()+" (default: inferred from the source file)")
-	pageAddCmd.Flags().String("title", "", "Page title (default: the source filename)")
+	pageAddCmd.Flags().String("title", "", "Page title, display text (default: the source filename)")
+	pageAddCmd.Flags().String("slug", "", "Page handle, unique across the library (default: slugified title)")
 	pageAddCmd.Flags().String("description", "", "What the page shows (reader summary)")
 	pageAddCmd.Flags().String("context", "", "Where it came from / why it exists (provenance)")
 	pageAddCmd.Flags().StringArray("tag", nil, "Attach a tag (repeatable; tags must already exist)")

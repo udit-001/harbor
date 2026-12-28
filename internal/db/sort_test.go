@@ -109,7 +109,7 @@ func TestPageFilterByFormat(t *testing.T) {
 	wsID := ws.Workspace().ID
 
 	for _, f := range []string{"html", "markdown", "pdf", "image"} {
-		if _, err := s.CreatePage(wsID, "Page "+f, "", "", "", f, "", "body", nil); err != nil {
+		if _, err := createPage(s, wsID, "Page "+f, "", "", "", f, "", "body", nil); err != nil {
 			t.Fatalf("seed %s page: %v", f, err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestCountPageFacetsIsScoped(t *testing.T) {
 		}
 	}
 	mk := func(ws int64, title, status, format, body string, tags []string) {
-		if _, err := s.CreatePage(ws, title, "", "", status, format, "", body, tags); err != nil {
+		if _, err := createPage(s, ws, title, "", "", status, format, "", body, tags); err != nil {
 			t.Fatalf("create page %s: %v", title, err)
 		}
 	}

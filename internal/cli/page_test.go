@@ -518,9 +518,11 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 	}
 }
 
-// Slugs are unique across workspaces and there is no --slug flag, so a reused
-// title is a conflict. It must read as one, and it must leave the page that
-// owns the slug serving its own content.
+// A slug is unique across the library, so a reused title without --slug is a
+// conflict. The error names the owning workspace and points at --slug instead
+// of asking for a new title, and the rejected import leaves the first page
+// serving its own content. Passing a distinct --slug lets both pages keep the
+// same title in their own workspaces.
 func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
@@ -543,8 +545,13 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	if strings.Contains(msg, "UNIQUE constraint") {
 		t.Fatalf("clash surfaced as raw SQL: %s", msg)
 	}
-	if !strings.Contains(msg, "totals-chart") || !strings.Contains(msg, "harbor page update totals-chart") {
-		t.Fatalf("clash error should name the page and the update command: %s", msg)
+	for _, want := range []string{"totals-chart", `workspace "ws-a"`, "harbor page update totals-chart", "--slug"} {
+		if !strings.Contains(msg, want) {
+			t.Fatalf("clash error should contain %q: %s", want, msg)
+		}
+	}
+	if strings.Contains(msg, "different --title") {
+		t.Fatalf("clash error should not send the caller to --title: %s", msg)
 	}
 
 	managed := artifacts.Path(serverid.DataDir(), "ws-a", "totals-chart", "html")
@@ -560,6 +567,30 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	}
 	if got := runWithStore(t, []string{"page", "list", "--search", "alpha"}, store); !strings.Contains(got, "totals-chart") {
 		t.Fatalf("existing page lost its index entry:\n%s", got)
+	}
+
+	// Keep the title and give the second page its own library-wide handle.
+	out = runWithStore(t, []string{"page", "add", second, "--workspace", "ws-b",
+		"--title", "totals chart", "--slug", "ws-b-totals-chart"}, store)
+	if !strings.Contains(out, "ws-b-totals-chart") {
+		t.Fatalf("explicit slug missing from add output:\n%s", out)
+	}
+	secondManaged := artifacts.Path(serverid.DataDir(), "ws-b", "ws-b-totals-chart", "html")
+	data, rerr = os.ReadFile(secondManaged)
+	if rerr != nil {
+		t.Fatalf("read second served file: %v", rerr)
+	}
+	if !strings.Contains(string(data), "omega clobber") {
+		t.Fatalf("second page did not land under its slug:\n%s", data)
+	}
+	for slug, want := range map[string]string{
+		"totals-chart":      `"title": "totals chart"`,
+		"ws-b-totals-chart": `"title": "totals chart"`,
+	} {
+		read := runWithStore(t, []string{"page", "read", slug, "--json"}, store)
+		if !strings.Contains(read, want) {
+			t.Fatalf("page %s title not preserved:\n%s", slug, read)
+		}
 	}
 }
 

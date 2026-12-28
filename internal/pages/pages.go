@@ -42,12 +42,14 @@ func NewWriter(store *db.Store, dataDir string) *Writer {
 	return &Writer{store: store, dataDir: dataDir}
 }
 
-// Create imports a new page. Title drives the slug, which is unique across all
-// workspaces. Format is a resolved artifact format, Data is the file content,
-// and Source is its origin (provenance, and where PDF text is read from).
-// Tags must already exist.
+// Create imports a new page. Title is the display label. Slug is the optional
+// library-wide handle: when empty it is derived from Title. Either way the
+// resolved slug is unique across all workspaces. Format is a resolved artifact
+// format, Data is the file content, and Source is its origin (provenance, and
+// where PDF text is read from). Tags must already exist.
 type Create struct {
 	Workspace   db.Workspace
+	Slug        string
 	Title       string
 	Description string
 	Context     string
@@ -108,11 +110,32 @@ func (r Repair) Reindexed() int {
 // Skipped counts the pages that kept the text they had.
 func (r Repair) Skipped() int { return len(r.Pages) - r.Reindexed() }
 
+// resolveSlug returns the one slug a page write uses. An explicit slug wins;
+// otherwise the title supplies it. Both paths use the same normalizer, so the
+// stored file name and the row handle cannot disagree.
+func resolveSlug(explicit, title string) (string, error) {
+	if strings.TrimSpace(title) == "" {
+		return "", fmt.Errorf("page title is required")
+	}
+	raw := explicit
+	if raw == "" {
+		raw = title
+	}
+	slug := db.Slugify(raw)
+	if slug == "" {
+		if explicit != "" {
+			return "", fmt.Errorf("page slug must contain at least one letter or number (got %q)", explicit)
+		}
+		return "", fmt.Errorf("page title must produce a slug (got %q); pass an explicit slug", title)
+	}
+	return slug, nil
+}
+
 // Create writes a new page: file and row, or nothing at all.
 func (w *Writer) Create(in Create) (db.Page, error) {
-	slug := db.Slugify(in.Title)
-	if slug == "" {
-		return db.Page{}, fmt.Errorf("page title must produce a slug (got %q)", in.Title)
+	slug, err := resolveSlug(in.Slug, in.Title)
+	if err != nil {
+		return db.Page{}, err
 	}
 
 	// Extraction reads the caller's bytes, so it runs before staging: a file
@@ -125,7 +148,7 @@ func (w *Writer) Create(in Create) (db.Page, error) {
 
 	return w.write(staged, in.Workspace.Name, slug, in.Format,
 		func(tx *db.Store) (db.Page, error) {
-			return tx.CreatePage(in.Workspace.ID, in.Title, in.Description,
+			return tx.CreatePage(in.Workspace.ID, slug, in.Title, in.Description,
 				in.Context, in.Status, in.Format, in.Source, bodyText, in.Tags)
 		},
 		func() error { return w.store.DeletePage(slug) },

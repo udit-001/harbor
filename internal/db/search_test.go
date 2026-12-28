@@ -8,7 +8,7 @@ import (
 // seedSearchPage creates one page in the workspace with the given body text.
 func seedSearchPage(t *testing.T, s *Store, wsID int64, title, body string) Page {
 	t.Helper()
-	p, err := s.CreatePage(wsID, title, "", "", "", "html", "", body, nil)
+	p, err := createPage(s, wsID, title, "", "", "", "html", "", body, nil)
 	if err != nil {
 		t.Fatalf("seed page %q: %v", title, err)
 	}
@@ -118,7 +118,7 @@ func TestSearchTreatsLikeWildcardsLiterally(t *testing.T) {
 	if _, err := s.CreateTag("finance", "money and budgets"); err != nil {
 		t.Fatalf("create tag: %v", err)
 	}
-	if _, err := s.CreatePage(ws.Workspace().ID, "Unrelated Page", "", "", "", "html", "", "plain body with no match", []string{"finance"}); err != nil {
+	if _, err := createPage(s, ws.Workspace().ID, "Unrelated Page", "", "", "", "html", "", "plain body with no match", []string{"finance"}); err != nil {
 		t.Fatalf("seed tagged page: %v", err)
 	}
 

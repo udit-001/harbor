@@ -35,7 +35,10 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/pages/` — the **page write**. `Create`, `Update`, and `Reindex` are the
   only ways to write a page: they extract, stage, commit row plus tags in one
   transaction, then rename the file into place last. Don't stage or commit a page
-  file from a caller. `Update` changes a page's format in place and keeps its row,
+  file from a caller. `Create` resolves the one library-wide slug, from `Slug`
+  when supplied or from the title, before staging; `db.CreatePage` stores that
+  handle and never re-derives it. The title is display text. `Update` changes a
+  page's format in place and keeps its row,
   slug, tags, comments, and history: stage under the new `<slug>.<format>`, publish
   the new file, then remove the old-format file. Every write stamps
   `extract.IndexRev` on the row, and `RepairIndex` re-derives the text of pages

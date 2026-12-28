@@ -81,28 +81,34 @@ type PageFilter struct {
 }
 
 // SlugTakenError reports that a page's slug is already in use. Slugs are
-// globally unique across workspaces (the slug is the find-then-update handle,
-// and there is no --slug flag to disambiguate), so a title that slugifies onto
-// an existing page is a conflict, not a second page. It carries the page that
-// owns the slug so the caller can name it in the fix.
+// globally unique across workspaces: the slug is the find-then-update handle
+// and the page address. The error carries the page and workspace that own the
+// slug so the caller can name both in the fix.
 type SlugTakenError struct {
-	Slug string
-	Page Page
+	Slug      string
+	Workspace string
+	Page      Page
 }
 
 func (e *SlugTakenError) Error() string {
+	if e.Workspace != "" {
+		return fmt.Sprintf("page %q already exists in workspace %q", e.Slug, e.Workspace)
+	}
 	return fmt.Sprintf("page %q already exists (workspace_id %d)", e.Slug, e.Page.WorkspaceID)
 }
 
-// CreatePage creates a new page. The workspace and status are validated; title
-// is required and drives the stable slug (derived once via Slugify). The listed
-// tag names are attached; each must already exist as a Tag (create-first rule).
-// Returns the created page by slug. Call it inside Store.Tx to make the row,
-// the tags, and the returned read one atomic write.
-func (s *Store) CreatePage(workspaceID int64, title, description, context, status, format, originPath, bodyText string, tagNames []string) (Page, error) {
-	slug := Slugify(title)
+// CreatePage creates a new page with the supplied library-wide slug. The
+// caller resolves and normalizes the slug; title is the display label. The
+// workspace and status are validated and the listed tag names are attached;
+// each tag must already exist (create-first rule). Returns the created page by
+// slug. Call it inside Store.Tx to make the row, the tags, and the returned
+// read one atomic write.
+func (s *Store) CreatePage(workspaceID int64, slug, title, description, context, status, format, originPath, bodyText string, tagNames []string) (Page, error) {
 	if slug == "" {
-		return Page{}, fmt.Errorf("page title must produce a slug")
+		return Page{}, fmt.Errorf("page slug is required")
+	}
+	if strings.TrimSpace(title) == "" {
+		return Page{}, fmt.Errorf("page title is required")
 	}
 	status, err := normalizePageStatus(status)
 	if err != nil {
@@ -119,7 +125,7 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 	existing, gerr := s.PageBySlug(slug)
 	switch {
 	case gerr == nil:
-		return Page{}, &SlugTakenError{Slug: slug, Page: existing}
+		return Page{}, s.slugTaken(slug, existing)
 	case !errors.Is(gerr, ErrNotFound):
 		return Page{}, gerr
 	}
@@ -133,7 +139,7 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 	if err != nil {
 		if isUniqueViolation(err, "pages.slug") {
 			if existing, gerr := s.PageBySlug(slug); gerr == nil {
-				return Page{}, &SlugTakenError{Slug: slug, Page: existing}
+				return Page{}, s.slugTaken(slug, existing)
 			}
 		}
 		return Page{}, fmt.Errorf("insert page: %w", err)
@@ -150,6 +156,14 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 	}
 
 	return s.PageBySlug(slug)
+}
+
+func (s *Store) slugTaken(slug string, existing Page) error {
+	taken := &SlugTakenError{Slug: slug, Page: existing}
+	if ws, err := s.GetWorkspace(existing.WorkspaceID); err == nil {
+		taken.Workspace = ws.Name
+	}
+	return taken
 }
 
 // PageBySlug returns a single page by its stable slug.
