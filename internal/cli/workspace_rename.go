@@ -60,5 +60,5 @@ Examples:
 
 func init() {
 	workspaceCmd.AddCommand(workspaceRenameCmd)
-	workspaceRenameCmd.Flags().StringP("workspace", "w", "", "Workspace name (defaults to current)")
+	addWorkspaceFlag(workspaceRenameCmd, "Workspace name (defaults to current)")
 }

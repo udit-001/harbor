@@ -166,7 +166,7 @@ func init() {
 	searchCmd.Flags().Bool("rebuild-index", false, "Re-derive page text that came from an older extraction")
 	searchCmd.Flags().Bool("force", false, "With --rebuild-index: re-derive the whole library")
 	searchCmd.Flags().String("status", "", "Filter by status: "+pageStatusChoices())
-	searchCmd.Flags().String("workspace", "", "Filter by workspace name")
+	addWorkspaceFlag(searchCmd, "Filter by workspace name")
 	searchCmd.Flags().String("tag", "", "Filter by tag name")
 	searchCmd.Flags().String("sort", "", "Override relevance ranking with: "+pageSortChoices())
 	searchCmd.Flags().String("dir", "", "Sort direction with --sort: "+db.PageSortAsc+", "+db.PageSortDesc+" (default: "+pageSortDirDefault()+")")

@@ -137,7 +137,7 @@ func init() {
 	rootCmd.AddCommand(assetCmd)
 	assetCmd.AddCommand(assetListCmd)
 	assetCmd.AddCommand(assetCreateCmd)
-	assetListCmd.Flags().StringP("workspace", "w", "", "Workspace name")
-	assetCreateCmd.Flags().StringP("workspace", "w", "", "Workspace name")
+	addWorkspaceFlag(assetListCmd, "Workspace name")
+	addWorkspaceFlag(assetCreateCmd, "Workspace name")
 	assetCreateCmd.Flags().String("body-file", "", "Read asset content from a file (required)")
 }

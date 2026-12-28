@@ -16,6 +16,10 @@ func runShowHelp(cmd *cobra.Command, _ []string) error {
 	return cmd.Help()
 }
 
+func addWorkspaceFlag(cmd *cobra.Command, usage string) {
+	cmd.Flags().StringP("workspace", "w", "", usage)
+}
+
 // parseSeq converts a string argument to a sequence number.
 func parseSeq(s string) (int, error) {
 	n, err := strconv.Atoi(s)
