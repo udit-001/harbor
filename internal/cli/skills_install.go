@@ -568,6 +568,6 @@ func formatLocationLine(loc skillLocation) string {
 func printNextSteps() {
 	fmt.Println("  Next steps:")
 	fmt.Printf("  - Skills are auto-discovered at session start\n")
-	fmt.Printf("  - Ask your agent to organize and find HTML pages with harbor\n")
+	fmt.Printf("  - Ask your agent to organize and find artifacts with harbor\n")
 	fmt.Printf("  - Run 'harbor skills uninstall' to remove installed skills\n")
 }

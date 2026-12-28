@@ -6,7 +6,7 @@ import (
 
 var skillsCmd = &cobra.Command{
 	Use:   "skills",
-	Short: "Manage agent skills for this project",
+	Short: "Manage the harbor agent skill",
 	Args:  cobra.NoArgs,
 	RunE:  runShowHelp,
 	Long: `Install or uninstall the harbor skill into your AI coding agent so it

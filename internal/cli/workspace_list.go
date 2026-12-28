@@ -41,7 +41,7 @@ Examples:
 		fmt.Println()
 		if len(workspaces) == 0 {
 			fmt.Println("  No workspaces found.")
-			fmt.Println("  Use 'harbor init' to create one.")
+			fmt.Println("  Use 'harbor workspace create \"<name>\"' to create one.")
 			fmt.Println()
 			return nil
 		}

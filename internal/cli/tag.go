@@ -9,25 +9,26 @@ import (
 
 var tagCmd = &cobra.Command{
 	Use:   "tag",
-	Short: "Manage scratchpad tags",
+	Short: "Manage page tags",
 	Args:  cobra.NoArgs,
 	RunE:  runShowHelp,
-	Long: `Manage the scratchpad's first-class tags. A tag is a name plus a
-description — the description is the semantic payload (it powers tag-based
-search and lets the agent disambiguate one tag from another), so prefer
-giving every tag a real description.
+	Long: `Manage the library's tags. A tag is a name plus a description — the
+description is the semantic payload (it powers tag-based search and lets an
+agent tell one tag from another), so give every tag a real description.
+
+Create a tag before attaching it to a page.
 
 Examples:
   harbor tag list
-  harbor tag create "ml" --description "machine learning career goal"
-  harbor tag update "ml" --name "ml-career"
-  harbor tag update "ml" --description "revised description"
-  harbor tag delete "ml"`,
+  harbor tag create "finance" --description "Quarterly reports and budget work"
+  harbor tag update "finance" --name "finance-reports"
+  harbor tag update "finance" --description "Reporting and financial planning"
+  harbor tag delete "finance"`,
 }
 
 var tagListCmd = &cobra.Command{
 	Use:   "list",
-	Short: "List scratchpad tags",
+	Short: "List library tags",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
@@ -45,14 +46,14 @@ var tagListCmd = &cobra.Command{
 var tagCreateCmd = &cobra.Command{
 	Use:   "create <name>",
 	Short: "Create a tag",
-	Long: `Create a new scratchpad tag with a semantic description. Fails if the tag
-already exists — change an existing tag's description with 'tag update'.
+	Long: `Create a new tag with a semantic description. Fails if the tag already
+exists — change an existing tag's description with 'tag update'.
 
-Description is the tag's semantic payload: it is what powers tag search and
-lets the agent tell one tag from another. Every tag should have one.
+The description is the tag's semantic payload: it powers tag search and lets an
+agent tell one tag from another.
 
 Examples:
-  harbor tag create "ml" --description "machine learning career goal"`,
+  harbor tag create "finance" --description "Quarterly reports and budget work"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)

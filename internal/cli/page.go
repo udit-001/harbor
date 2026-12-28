@@ -26,13 +26,13 @@ var pageCmd = &cobra.Command{
 	Short: "Manage library pages",
 	Args:  cobra.NoArgs,
 	RunE:  runShowHelp,
-	Long: `Manage harbor pages — the atomic, standalone HTML artifacts the agent
-produces and imports.
+	Long: `Manage harbor pages — the standalone artifacts the agent produces and imports.
 
-A page is imported from a real HTML source (page add copies it into the managed
-store, safe from temp wipes and out of project folders), carries searchable
-provenance (description/context), belongs to exactly one workspace, and is
-labeled with status (draft/published/archived).
+A page holds one artifact: an HTML page, Markdown, plain text, PDF, SVG, image,
+or Excalidraw drawing. Importing copies the source into the managed store, safe
+from temp-file wipes and out of project folders. A page carries searchable
+provenance (description/context), belongs to exactly one workspace, and has a
+status (draft/published/archived).
 
 Example:
   harbor page add dashboard.html --workspace income-tracker \
@@ -54,18 +54,21 @@ func pageWriteError(err error) error {
 }
 
 var pageAddCmd = &cobra.Command{
-	Use:   "add <source> --workspace <name>",
-	Short: "Import an HTML page into the managed store",
-	Long: `Import a page: copy <source> (an HTML file) into the managed store under
-<workspace>, record its provenance (origin path, description, context, tags),
-and index its body text.
+	Use:   "add <source>",
+	Short: "Import an artifact into the managed store",
+	Long: `Import a page: copy <source> (any supported artifact format) into the managed
+store under its workspace, record its provenance (origin path, description,
+context, tags), and index its body text. The format is inferred from the file
+extension; pass --format when inference chooses the wrong one.
 
 The workspace must already exist — page add fails fast rather than auto-creating
-a phantom/typo workspace.
+a typo workspace. It resolves through --workspace, the folder binding, the
+current workspace, or the only workspace.
 
 Examples:
   harbor page add dashboard.html --workspace income-tracker --description "totals chart"
-  harbor page add report.html --workspace finance --title "Q3 Report" --tag report --tag finance`,
+  harbor page add report.html --workspace finance --title "Q3 Report" --tag report --tag finance
+  harbor page add diagram.png --description "system overview"`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
@@ -310,7 +313,7 @@ Examples:
 var pageDeleteCmd = &cobra.Command{
 	Use:   "delete <slug>",
 	Short: "Remove a page permanently",
-	Long: `Permanently delete a page, its tag associations, and its managed HTML file.
+	Long: `Permanently delete a page, its tag associations, and its managed artifact file.
 
 Examples:
   harbor page delete monthly-totals`,
@@ -417,7 +420,7 @@ func init() {
 	pageCmd.AddCommand(pageReadCmd)
 	pageCmd.AddCommand(pageUpdateCmd)
 	pageCmd.AddCommand(pageDeleteCmd)
-	pageAddCmd.Flags().String("workspace", "", "Workspace name (required)")
+	pageAddCmd.Flags().String("workspace", "", "Workspace name (default: folder binding, current, or only workspace)")
 	pageAddCmd.Flags().String("format", "", "Artifact format override: "+formatChoices()+" (default: inferred from the source file)")
 	pageAddCmd.Flags().String("title", "", "Page title (default: the source filename)")
 	pageAddCmd.Flags().String("description", "", "What the page shows (reader summary)")
@@ -496,7 +499,7 @@ func printPagesTable(s *db.Store, pages []db.Page, sortKey string) error {
 		fmt.Println()
 		fmt.Println("  No pages found. Import one with:")
 		fmt.Println()
-		fmt.Println("    harbor page add <your.html> --workspace <name> --description \"what it shows\"")
+		fmt.Println("    harbor page add <file> --workspace <name> --description \"what it shows\"")
 		fmt.Println()
 		return nil
 	}

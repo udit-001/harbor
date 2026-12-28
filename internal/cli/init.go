@@ -16,8 +16,8 @@ var initCmd = &cobra.Command{
 	Short: "Initialize harbor: create config and database",
 	Long: `Set up harbor on this machine.
 
-Creates the config file (harbor.toml) and SQLite database in your
-data directory (default ~/.harbor, or HARBOR_DATA_DIR when set).
+Creates the config file (harbor.toml) and the SQLite database. The database
+lives in your data directory (default ~/.harbor, or HARBOR_DATA_DIR when set).
 
 This command is idempotent: if everything already exists it is left
 untouched (use --force to recreate the database). Workspaces are

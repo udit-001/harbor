@@ -62,13 +62,13 @@ var configReadCmd = &cobra.Command{
 var configSetCmd = &cobra.Command{
 	Use:   "set <key> <value>",
 	Short: "Set a configuration value",
-	Long: `Update a configuration key or DB-backed setting.
+	Long: `Update a configuration key in harbor.toml.
 
 Supported keys:
   data_dir            Path to the harbor data directory
   port                HTTP server port for the web dashboard (1-65535)
 
-TOML keys are saved to the config file. Run 'harbor config read' to verify.
+Run 'harbor config read' to verify.
 
 Examples:
   harbor config set data_dir ~/my-harbor

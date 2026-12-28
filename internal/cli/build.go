@@ -26,7 +26,9 @@ var buildCmd = &cobra.Command{
 Steps:
   1. Rebuild CSS from web/input.css using the Tailwind CLI (unless --no-css)
   2. Copy the generated CSS into the embed directory
-  3. Compile the Go binary to ./bin/harbor
+  3. Generate templ components if templ is on PATH (using committed *_templ.go
+     otherwise)
+  4. Compile the Go binary to ./bin/harbor
 
 Requires 'go' on PATH and the Tailwind CLI at .bin/tailwindcss.
 Run 'harbor tailwind download' first if needed.`,

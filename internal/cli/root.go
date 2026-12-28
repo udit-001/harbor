@@ -46,17 +46,18 @@ var rootCmd = &cobra.Command{
 	Use:     "harbor",
 	Short:   "Manage library pages and workspaces",
 	Version: version.Version,
-	Long: `A CLI tool to organize and find the HTML pages your agent builds.
+	Long: `A CLI tool to organize and find the artifacts your agent builds: HTML pages,
+Markdown, plain text, PDFs, images, SVGs, and Excalidraw drawings.
 
-Data is stored in a local SQLite database; pages land in a managed store. Each
-workspace is a named body of work that pages belong to.
+Data is stored in a local SQLite database; each artifact lives in a managed
+store. Each page belongs to exactly one workspace, a named body of work.
 
-Use 'harbor init' to set up harbor, then 'harbor workspace create'
-to start a workspace, and 'harbor page add' to import HTML pages.
+Set up with 'harbor init', create a workspace from your project folder with
+'harbor workspace create', then import artifacts with 'harbor page add'.
 
-Most commands support --json for machine-readable output.
-When only one workspace exists, most commands use it automatically
-without needing --workspace.`,
+Most commands support --json for machine-readable output. Workspace-scoped
+commands resolve --workspace first, then the nearest folder binding, the
+current workspace, then the only workspace if there is one.`,
 	PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 		if cmd.Name() == "help" || cmd.Name() == "completion" || cmd.Name() == "version" || cmd.Name() == "init" || cmd.Name() == "config" || cmd.Name() == "migrate" || cmd.Name() == "dev" || cmd.Name() == "upgrade" || cmd.Name() == "tailwind" || cmd.Name() == "build" || cmd.Name() == "stop" {
 			return nil

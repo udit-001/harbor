@@ -14,30 +14,30 @@ var assetCmd = &cobra.Command{
 	Short: "Manage workspace assets",
 	Args:  cobra.NoArgs,
 	RunE:  runShowHelp,
-	Long: `Manage reusable components (stylesheets, scripts, images) in the
-workspace's assets/ directory.
+	Long: `Manage reusable files (stylesheets, scripts, images) in a workspace's
+assets/ directory.
 
-Assets are raw files with no database tracking — they're referenced
-by lessons and references via root-relative URLs (assets/style.css).
+Assets are plain files with no database tracking. Pages reference them as
+relative URLs (assets/style.css), served from the page's own workspace.
 
 Examples:
-  harbor asset list --workspace "sql-for-research"
-  harbor asset create style.css --workspace "sql-for-research" --body-file /tmp/style.css`,
+  harbor asset list --workspace "finance"
+  harbor asset create style.css --workspace "finance" --body-file /tmp/style.css`,
 }
 
 var assetListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List workspace assets (seeded, vendored, user)",
-	Long: `List assets in the workspace's assets/ directory, grouped by source:
+	Long: `List the files in a workspace's assets/ directory, grouped by source:
 
-  Seeded   — universal defaults every workspace starts with (style.css,
-             glossary-tooltip.js, copy-code.js, the Inter font).
-   Vendored — third-party libraries added on demand (mermaid, highlightjs,
-              katex, vega, mermaid-lightbox).
-  User     — components authored with 'harbor asset create'.
+  Seeded   — defaults every new workspace starts with (copy-code.js, the
+             Inter font).
+  Vendored — third-party libraries registered by the CLI.
+  User     — files authored with 'harbor asset create' or added directly.
 
-Each row shows whether the asset is fully present and the command that acts
-on it: 'harbor asset add' when absent, 'harbor asset redeploy' when present.`,
+The output names the assets directory; edit files there directly. Each row
+shows whether the asset is present and, when absent, the command that writes
+it.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
@@ -81,9 +81,9 @@ on it: 'harbor asset add' when absent, 'harbor asset redeploy' when present.`,
 		for _, n := range names {
 			spec := knownAssets[n]
 			p := specPresent(spec, presentSet)
-			hint := "harbor asset redeploy " + n
+			hint := "present — edit directly"
 			if !p {
-				hint = "harbor asset add " + n
+				hint = specCreateHint(spec)
 			}
 			entry := regEntry{Name: n, Present: p, Hint: hint}
 			if spec.Source == "seeded" {
@@ -116,11 +116,11 @@ on it: 'harbor asset add' when absent, 'harbor asset redeploy' when present.`,
 		fmt.Println()
 
 		fmt.Println("  Seeded assets:")
-		fmt.Print(formatTable([]string{"Name", "Status", "Command"}, regRows(seeded)))
+		fmt.Print(formatTable([]string{"Name", "Status", "Action"}, regRows(seeded)))
 		fmt.Println()
 
 		fmt.Println("  Vendored assets:")
-		fmt.Print(formatTable([]string{"Name", "Status", "Command"}, regRows(vendored)))
+		fmt.Print(formatTable([]string{"Name", "Status", "Action"}, regRows(vendored)))
 		fmt.Println()
 
 		if len(user) > 0 {
@@ -147,6 +147,25 @@ type regEntry struct {
 	Name    string `json:"name"`
 	Present bool   `json:"present"`
 	Hint    string `json:"hint"`
+}
+
+// specCreateHint names the command that writes a missing registry asset.
+func specCreateHint(spec db.AssetSpec) string {
+	filename := spec.Filename
+	if filename == "" {
+		names := make([]string, 0, len(spec.Files))
+		for f := range spec.Files {
+			names = append(names, f)
+		}
+		sort.Strings(names)
+		if len(names) > 0 {
+			filename = names[0]
+		}
+	}
+	if filename == "" {
+		filename = "<filename>"
+	}
+	return "harbor asset create " + filename + " --body-file <path>"
 }
 
 // specPresent reports whether every file a spec owns (its lib Filename,
@@ -187,8 +206,8 @@ var assetCreateCmd = &cobra.Command{
 	Long: `Write a file to the workspace's assets/ directory. Overwrites if it exists.
 
 Examples:
-  harbor asset create style.css --workspace "sql-for-research" --body-file /tmp/style.css
-  harbor asset create quiz-widget.js --workspace "yoga" --body-file /tmp/widget.js`,
+  harbor asset create style.css --workspace "finance" --body-file /tmp/style.css
+  harbor asset create report.js --workspace "finance" --body-file /tmp/report.js`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)

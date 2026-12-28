@@ -11,18 +11,18 @@ import (
 var workspaceCreateCmd = &cobra.Command{
 	Use:   "create <name>",
 	Short: "Create a new workspace",
-	Long: `Create a new workspace.
+	Long: `Create a new workspace and make it the current workspace.
 
-The workspace is a directory under your data directory's workspaces/ containing:
-  RESOURCES.md    — Curated sources and references
-  NOTES.md        — Free-form notes
-  assets/         — Shared assets (stylesheets, fonts, etc.)
+The workspace is a directory under your data directory's workspaces/ containing
+an assets/ directory seeded with default files (copy-code.js and the Inter
+font). Creating from a project folder also binds that folder to the workspace.
+Pass --description so later sessions know what belongs here.
 
 Use '--dir <path>' to place the workspace in a folder of your own. An existing
 folder is used as-is, and harbor leaves it alone when the workspace is deleted.
 
 Examples:
-  harbor workspace create "Payroll App"
+  harbor workspace create "Payroll App" --description "payroll dashboard and reports"
   harbor workspace create "Design System" --dir ./my-workspace`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -71,9 +71,9 @@ Examples:
 		fmt.Println()
 		fmt.Println("  Next steps:")
 		if boundFolder != "" {
-			fmt.Println("    harbor page add <your.html> --description \"what it shows\"")
+			fmt.Println("    harbor page add <file> --description \"what it shows\"")
 		} else {
-			fmt.Println("    harbor page add <your.html> --workspace " + ws.Name + " --description \"what it shows\"")
+			fmt.Println("    harbor page add <file> --workspace " + ws.Name + " --description \"what it shows\"")
 		}
 		fmt.Println("    harbor tag create <name> --description \"why it exists\"")
 		if boundFolder != "" {

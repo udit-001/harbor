@@ -16,12 +16,13 @@ import (
 var navCmd = &cobra.Command{
 	Use:   "nav <url>",
 	Short: "Navigate the dashboard to a URL",
-	Long: `Navigate the open dashboard browser tab to the given URL.
+	Long: `Navigate the open dashboard browser tab to a dashboard path, for example
+/page/<slug> or /.
 
-Broadcasts a "navigate" event to all dashboard subscribers. The agent
-constructs the URL from the workspace's URL scheme (e.g.
-/workspace/my-ws/lesson/1). If no dashboard tab is open, the event is
-delivered to zero subscribers and the command exits with code 2.`,
+Broadcasts a "navigate" event to all dashboard subscribers. Only a path on the
+dashboard is accepted; any other URL is refused before it reaches a tab. If no
+dashboard tab is open, the event reaches zero subscribers and the command exits
+with code 2.`,
 	Args: cobra.ExactArgs(1),
 	Run: func(cmd *cobra.Command, args []string) {
 		url := args[0]
