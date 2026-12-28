@@ -40,10 +40,6 @@ Example:
       --context "built from /api/reports; prototype v2"`,
 }
 
-// pageWriteError turns a page-write failure into the operator's next command.
-// The common one is a slug clash: a page slug is unique across every
-// workspace, so reusing a title conflicts with the page that owns the slug.
-// Keep the title and choose a distinct slug, or update the existing page.
 func pageWriteError(err error) error {
 	var taken *db.SlugTakenError
 	if errors.As(err, &taken) {

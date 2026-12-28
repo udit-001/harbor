@@ -14,8 +14,8 @@ var workspaceCreateCmd = &cobra.Command{
 	Long: `Create a new workspace and make it the current workspace.
 
 The workspace is a directory under your data directory's workspaces/ containing
-an assets/ directory seeded with default files (copy-code.js and the Inter
-font). Creating from a project folder also binds that folder to the workspace.
+an empty assets/ directory for files you add. Creating from a project folder
+also binds that folder to the workspace.
 Pass --description so later sessions know what belongs here.
 
 Use '--dir <path>' to place the workspace in a folder of your own. An existing

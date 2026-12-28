@@ -70,6 +70,13 @@ func TestCreateUsesTheManagedTreeByDefault(t *testing.T) {
 	if !exists(filepath.Join(want, "assets")) {
 		t.Fatalf("workspace assets missing under %s", want)
 	}
+	entries, err := os.ReadDir(filepath.Join(want, "assets"))
+	if err != nil {
+		t.Fatalf("read assets dir: %v", err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("new workspace assets dir is not empty: %v", entries)
+	}
 }
 
 // --dir pointing at a folder that already exists uses it as-is: nothing is

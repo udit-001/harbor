@@ -110,9 +110,6 @@ func (r Repair) Reindexed() int {
 // Skipped counts the pages that kept the text they had.
 func (r Repair) Skipped() int { return len(r.Pages) - r.Reindexed() }
 
-// resolveSlug returns the one slug a page write uses. An explicit slug wins;
-// otherwise the title supplies it. Both paths use the same normalizer, so the
-// stored file name and the row handle cannot disagree.
 func resolveSlug(explicit, title string) (string, error) {
 	if strings.TrimSpace(title) == "" {
 		return "", fmt.Errorf("page title is required")

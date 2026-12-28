@@ -7,7 +7,6 @@ import (
 	"testing"
 )
 
-// createPage seeds a page with a slug derived from the title.
 func createPage(s *Store, wsID int64, title, description, context, status, format, originPath, bodyText string, tagNames []string) (Page, error) {
 	return s.CreatePage(wsID, Slugify(title), title, description, context, status, format, originPath, bodyText, tagNames)
 }

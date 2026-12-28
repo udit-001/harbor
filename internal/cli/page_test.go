@@ -518,11 +518,6 @@ func TestPageUpdateFileWithStatusCombo(t *testing.T) {
 	}
 }
 
-// A slug is unique across the library, so a reused title without --slug is a
-// conflict. The error names the owning workspace and points at --slug instead
-// of asking for a new title, and the rejected import leaves the first page
-// serving its own content. Passing a distinct --slug lets both pages keep the
-// same title in their own workspaces.
 func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
@@ -569,7 +564,6 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 		t.Fatalf("existing page lost its index entry:\n%s", got)
 	}
 
-	// Keep the title and give the second page its own library-wide handle.
 	out = runWithStore(t, []string{"page", "add", second, "--workspace", "ws-b",
 		"--title", "totals chart", "--slug", "ws-b-totals-chart"}, store)
 	if !strings.Contains(out, "ws-b-totals-chart") {

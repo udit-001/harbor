@@ -30,8 +30,8 @@ var assetListCmd = &cobra.Command{
 	Short: "List workspace assets (seeded, vendored, user)",
 	Long: `List the files in a workspace's assets/ directory, grouped by source:
 
-  Seeded   — defaults every new workspace starts with (copy-code.js, the
-             Inter font).
+  Seeded   — built-in files shipped with Harbor (copy-code.js, the Inter
+             font).
   Vendored — third-party libraries registered by the CLI.
   User     — files authored with 'harbor asset create' or added directly.
 

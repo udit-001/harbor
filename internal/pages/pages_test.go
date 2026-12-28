@@ -86,9 +86,6 @@ func TestCreateWritesFileRowAndTags(t *testing.T) {
 	}
 }
 
-// A title's derived slug is unique across workspaces, so a second page with
-// the same title and no explicit slug must not touch the page that already
-// owns the slug.
 func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	w, store, dataDir := newWriter(t)
 	first := seedWorkspace(t, store, "first")
@@ -127,8 +124,6 @@ func TestCreateSlugClashLeavesTheExistingPageAlone(t *testing.T) {
 	}
 }
 
-// The same title can live in two workspaces when each page has its own slug.
-// The explicit slug is normalized once, and title stays untouched.
 func TestCreateExplicitSlugAllowsSameTitleInAnotherWorkspace(t *testing.T) {
 	w, store, dataDir := newWriter(t)
 	first := seedWorkspace(t, store, "first")

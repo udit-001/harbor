@@ -49,7 +49,6 @@ func newTestEnv(t *testing.T) *testEnv {
 	return &testEnv{store: store, mux: NewMux(store, dataDir, false), wsDir: wsDir, dataDir: dataDir}
 }
 
-// createPage seeds a page with a slug derived from the title.
 func (e *testEnv) createPage(wsID int64, title, description, context, status, format, originPath, bodyText string, tagNames []string) (db.Page, error) {
 	return e.store.CreatePage(wsID, db.Slugify(title), title, description, context, status, format, originPath, bodyText, tagNames)
 }

@@ -46,8 +46,8 @@ type Create struct {
 }
 
 // Create makes a workspace: resolve the folder, create it only when absent,
-// seed the defaults, then insert the row. A failure after the folder was
-// created removes that folder again, and only that folder.
+// create its subdirectories, then insert the row. A failure after the folder
+// was created removes that folder again, and only that folder.
 //
 // The returned Workspace carries CreatedByHarbor. A folder the caller supplied
 // with --dir that already existed is adopted as-is, recorded as not harbor's,
@@ -76,9 +76,12 @@ func (l *Lifecycle) Create(in Create) (db.Workspace, error) {
 	if !created && in.Dir == "" {
 		return db.Workspace{}, fmt.Errorf("workspace folder already exists: %s\n  Remove it, or create the workspace somewhere else with --dir", path)
 	}
-	if err := seed(path); err != nil {
-		rollback(path, created)
-		return db.Workspace{}, fmt.Errorf("seed workspace: %w", err)
+	layout := db.NewLayout(path)
+	for _, sub := range layout.Subdirs() {
+		if err := os.MkdirAll(filepath.Join(layout.Root, sub), 0o755); err != nil {
+			rollback(path, created)
+			return db.Workspace{}, fmt.Errorf("create workspace %s directory: %w", sub, err)
+		}
 	}
 
 	topic := in.Topic
@@ -271,16 +274,14 @@ func ensureFolder(path string) (created bool, err error) {
 	return true, nil
 }
 
-// seed writes the workspace subdirectories and the default assets. Existing
-// files are preserved, so adopting a folder never overwrites its contents.
-func seed(path string) error {
+func makeDirs(path string) error {
 	layout := db.NewLayout(path)
 	for _, sub := range layout.Subdirs() {
 		if err := os.MkdirAll(filepath.Join(layout.Root, sub), 0o755); err != nil {
 			return fmt.Errorf("create %s directory: %w", sub, err)
 		}
 	}
-	return db.SeedWorkspaceDefaults(layout)
+	return nil
 }
 
 // rollback removes a folder this create made. It never touches a folder that
