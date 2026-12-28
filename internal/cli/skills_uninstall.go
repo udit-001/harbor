@@ -167,7 +167,11 @@ func uninstallSkills(baseDir string) error {
 		}
 
 		for _, f := range files {
-			p := filepath.Join(skillDir, f)
+			p, ok := skillFilePath(skillDir, f)
+			if !ok {
+				fmt.Printf("  Warning: skipping manifest path outside skill folder: %s\n", f)
+				continue
+			}
 			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
 				fmt.Printf("  Warning: could not delete %s: %v\n", p, err)
 			}
@@ -184,4 +188,19 @@ func uninstallSkills(baseDir string) error {
 	}
 	os.Remove(baseDir)
 	return nil
+}
+
+// skillFilePath returns the path of a manifest entry only when it names a file
+// strictly inside skillDir. Absolute paths, paths that clean to skillDir itself,
+// and paths that escape through ".." are rejected.
+func skillFilePath(skillDir, entry string) (string, bool) {
+	if entry == "" || filepath.IsAbs(entry) || filepath.VolumeName(entry) != "" {
+		return "", false
+	}
+	p := filepath.Join(skillDir, entry)
+	rel, err := filepath.Rel(skillDir, p)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", false
+	}
+	return p, true
 }
