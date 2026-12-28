@@ -182,8 +182,8 @@ func uninstallSkills(baseDir string) error {
 				fmt.Printf("  Warning: skipping manifest path outside skill folder: %s\n", f)
 				continue
 			}
-			if skillPathHasSymlink(root, rel) {
-				fmt.Printf("  Warning: skipping manifest path through symlink: %s\n", f)
+			if skillPathHasLink(root, rel) {
+				fmt.Printf("  Warning: skipping manifest path through link: %s\n", f)
 				continue
 			}
 			if err := root.Remove(rel); err != nil && !os.IsNotExist(err) {
@@ -205,14 +205,19 @@ func uninstallSkills(baseDir string) error {
 	return errors.Join(errs...)
 }
 
-func skillPathHasSymlink(root *os.Root, rel string) bool {
+// skillPathHasLink reports whether any component of rel is a link. A link
+// is anything that is neither a regular file nor a directory, covering
+// symlinks, Windows junctions (reported as mode irregular), and device or
+// socket nodes.
+func skillPathHasLink(root *os.Root, rel string) bool {
 	parts := strings.Split(rel, string(filepath.Separator))
 	for i := range parts {
 		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
 		if err != nil {
 			return false
 		}
-		if info.Mode()&os.ModeSymlink != 0 {
+		mode := info.Mode()
+		if !mode.IsRegular() && !mode.IsDir() {
 			return true
 		}
 	}
