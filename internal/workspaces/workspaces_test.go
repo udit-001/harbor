@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/folders"
 )
 
 func newTestLifecycle(t *testing.T) (*Lifecycle, *db.Store, string) {
@@ -43,6 +44,13 @@ func mustWriteFile(t *testing.T, path string) {
 func exists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
+}
+
+func withCaseInsensitiveFolders(t *testing.T) {
+	t.Helper()
+	orig := folders.CaseInsensitive
+	folders.CaseInsensitive = true
+	t.Cleanup(func() { folders.CaseInsensitive = orig })
 }
 
 // A workspace with no --dir lands in the managed tree, and harbor records that
@@ -297,6 +305,73 @@ func TestDeleteLeavesAFolderAnotherWorkspaceUses(t *testing.T) {
 	}
 	if !exists(keep) {
 		t.Fatal("delete removed files another workspace still uses")
+	}
+}
+
+func TestDeleteLeavesACaseVariantSharedFolder(t *testing.T) {
+	lc, store, _ := newTestLifecycle(t)
+	withCaseInsensitiveFolders(t)
+
+	dir := filepath.Join(t.TempDir(), "Shared")
+	keep := filepath.Join(dir, "keep.txt")
+	mustWriteFile(t, keep)
+	variant := filepath.Join(filepath.Dir(dir), "shared")
+
+	first, err := store.AddWorkspace(db.Workspace{Name: "first", Topic: "f", Path: dir, CreatedByHarbor: true})
+	if err != nil {
+		t.Fatalf("add first workspace: %v", err)
+	}
+	if _, err := store.AddWorkspace(db.Workspace{Name: "second", Topic: "s", Path: variant}); err != nil {
+		t.Fatalf("add second workspace: %v", err)
+	}
+
+	deleted, err := lc.Delete(first.Name)
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if deleted.FolderRemoved {
+		t.Fatal("delete removed a folder a case-variant workspace still points at")
+	}
+	if !exists(keep) {
+		t.Fatal("delete removed files another workspace still uses")
+	}
+}
+
+func TestCreateRefusesOwnDataWithCaseVariant(t *testing.T) {
+	lc, _, dataDir := newTestLifecycle(t)
+	withCaseInsensitiveFolders(t)
+
+	variant := strings.ToUpper(dataDir)
+	if variant == dataDir {
+		t.Fatal("test path has no letter case to vary")
+	}
+	if _, err := lc.Create(Create{DisplayName: "hijack", Dir: variant}); err == nil {
+		t.Fatal("create used harbor's own data dir through a case variant")
+	}
+	if exists(variant) {
+		t.Fatalf("create left a folder behind: %s", variant)
+	}
+}
+
+func TestDeleteRefusesOwnDataWithCaseVariant(t *testing.T) {
+	lc, store, dataDir := newTestLifecycle(t)
+	withCaseInsensitiveFolders(t)
+
+	variant := strings.ToUpper(dataDir)
+	if variant == dataDir {
+		t.Fatal("test path has no letter case to vary")
+	}
+	ws, err := store.AddWorkspace(db.Workspace{Name: "corrupt", Path: variant, CreatedByHarbor: true})
+	if err != nil {
+		t.Fatalf("add workspace: %v", err)
+	}
+
+	deleted, err := lc.Delete(ws.Name)
+	if err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if deleted.FolderRemoved {
+		t.Fatal("delete removed harbor's own data through a case variant")
 	}
 }
 

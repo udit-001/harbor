@@ -25,7 +25,7 @@ Open the URL printed by `harbor start`. If this library's server is already runn
 
 ## Resolve or repair a workspace
 
-Workspace-scoped commands such as `page add` resolve an explicit `--workspace` first, then the nearest bound folder, the current workspace, and finally the only workspace if there is one. A binding applies to its folder and descendants; the deepest match wins.
+Workspace-scoped commands such as `page add` resolve an explicit `--workspace` first, then the nearest bound folder, the current workspace, and finally the only workspace if there is one. A binding applies to its folder and descendants; the deepest match wins. Folder identity follows the platform: on a case-insensitive filesystem (Windows and default macOS volumes), paths that differ only by letter case are the same folder.
 
 ```bash
 harbor workspace list
@@ -49,7 +49,7 @@ harbor workspace delete <name> --force              # Skip the prompt
 
 **Confirmation:** `delete` prompts unless `--force` is given. `--json` changes the output format only; it does not confirm for you. With no terminal to prompt on (a script, a pipe), `delete` exits `1` and asks for `--force` instead of cancelling silently.
 
-**Moved project:** Bind the new folder, remove the old mapping with `harbor workspace unbind --dir <old-path>`, then run `harbor workspace bindings` from the new folder. `unbind` acts on the exact path, so it won't remove a binding inherited from a parent.
+**Moved project:** Bind the new folder, remove the old mapping with `harbor workspace unbind --dir <old-path>`, then run `harbor workspace bindings` from the new folder. `unbind` acts on that folder itself, not on a parent binding (and on case-insensitive filesystems, letter case does not distinguish folders).
 
 ## Import, revise, or download a page
 

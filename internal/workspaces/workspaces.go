@@ -20,6 +20,7 @@ import (
 
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/folders"
 )
 
 // Lifecycle creates and deletes workspaces against one store and one data dir.
@@ -156,7 +157,7 @@ func (l *Lifecycle) teardownTarget(w db.Workspace) (path string, remove bool) {
 	if err != nil {
 		return w.Path, false
 	}
-	owned := w.CreatedByHarbor || abs == filepath.Join(l.dataDir, "workspaces", w.Name)
+	owned := w.CreatedByHarbor || folders.Same(abs, filepath.Join(l.dataDir, "workspaces", w.Name))
 	if !owned || l.refusesTeardown(abs) != nil || l.sharedWith(abs, w.ID) {
 		return abs, false
 	}
@@ -174,7 +175,7 @@ func (l *Lifecycle) sharedWith(path string, id int64) bool {
 		if other.ID == id || other.Path == "" {
 			continue
 		}
-		if abs, err := filepath.Abs(other.Path); err == nil && abs == path {
+		if abs, err := filepath.Abs(other.Path); err == nil && folders.Same(abs, path) {
 			return true
 		}
 	}
@@ -207,7 +208,7 @@ func (l *Lifecycle) refusesCreate(path string) error {
 		return fmt.Errorf("refusing to use %s as a workspace folder", path)
 	}
 	for _, own := range l.ownedTrees() {
-		if path == own {
+		if folders.Same(path, own) {
 			return fmt.Errorf("refusing to use %s as a workspace folder: it is harbor's own data\n  Use a folder under %s or a project folder of your own", path, filepath.Join(l.dataDir, "workspaces"))
 		}
 	}
@@ -223,7 +224,7 @@ func (l *Lifecycle) refusesTeardown(path string) error {
 		return fmt.Errorf("refusing to remove %s", path)
 	}
 	for _, own := range l.ownedTrees() {
-		if within(path, own) {
+		if folders.Contains(own, path) {
 			return fmt.Errorf("refusing to remove %s: it contains harbor's own data", path)
 		}
 	}
@@ -288,13 +289,4 @@ func rollback(path string, created bool) {
 	if created {
 		_ = os.RemoveAll(path)
 	}
-}
-
-// within reports whether child is parent or sits below it.
-func within(parent, child string) bool {
-	rel, err := filepath.Rel(parent, child)
-	if err != nil {
-		return false
-	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
 }

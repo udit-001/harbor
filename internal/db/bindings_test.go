@@ -3,6 +3,8 @@ package db
 import (
 	"path/filepath"
 	"testing"
+
+	"github.com/udit-001/harbor/internal/folders"
 )
 
 func TestBindAndResolveDeepest(t *testing.T) {
@@ -94,5 +96,68 @@ func TestBindingOnDirIsExact(t *testing.T) {
 	}
 	if governing.Folder != root || governing.Workspace != "alpha" {
 		t.Fatalf("governing binding = %+v, want %s -> alpha", governing, root)
+	}
+}
+
+func TestBindingsUsePlatformFolderIdentity(t *testing.T) {
+	orig := folders.CaseInsensitive
+	folders.CaseInsensitive = true
+	t.Cleanup(func() { folders.CaseInsensitive = orig })
+
+	store := newTestStore(t)
+	seedWorkspace(t, store, "alpha")
+	if _, err := store.AddWorkspace(Workspace{Name: "beta", Topic: "b", Path: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	base := t.TempDir()
+	root := filepath.Join(base, "Project")
+	variant := filepath.Join(base, "project")
+	sub := filepath.Join(variant, "Sub")
+
+	if err := store.BindWorkspaceDir(root, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := store.WorkspaceForDir(variant); got != "alpha" {
+		t.Fatalf("WorkspaceForDir(%s) = %q, want alpha", variant, got)
+	}
+	if got, _ := store.WorkspaceForDir(sub); got != "alpha" {
+		t.Fatalf("WorkspaceForDir(%s) = %q, want alpha", sub, got)
+	}
+	on, ok, err := store.BindingOnDir(variant)
+	if err != nil || !ok || on.Folder != root || on.Workspace != "alpha" {
+		t.Fatalf("BindingOnDir(%s) = %+v, %v, %v; want %s -> alpha", variant, on, ok, err, root)
+	}
+	if onSub, ok, err := store.BindingOnDir(sub); err != nil || ok {
+		t.Fatalf("BindingOnDir(%s) = %+v, %v, %v; want no exact binding", sub, onSub, ok, err)
+	}
+
+	if err := store.BindWorkspaceDir(variant, "beta"); err != nil {
+		t.Fatal(err)
+	}
+	all, err := store.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1 {
+		t.Fatalf("bindings = %+v, want one row", all)
+	}
+	if got, _ := store.WorkspaceForDir(root); got != "beta" {
+		t.Fatalf("WorkspaceForDir(%s) = %q after rebind, want beta", root, got)
+	}
+
+	removed, err := store.UnbindWorkspaceDir(root)
+	if err != nil || !removed {
+		t.Fatalf("UnbindWorkspaceDir(%s) = %v, %v; want removed", root, removed, err)
+	}
+	if got, _ := store.WorkspaceForDir(variant); got != "" {
+		t.Fatalf("WorkspaceForDir(%s) = %q after unbind, want empty", variant, got)
+	}
+	all, err = store.Bindings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 0 {
+		t.Fatalf("bindings after unbind = %+v, want none", all)
 	}
 }

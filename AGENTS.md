@@ -50,7 +50,7 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   so one library has one server. `Stop` probes `/api/ready` and signals only the
   PID that answers as that server. Nothing else writes a pidfile or signals a
   server PID.
-- `internal/{config,extract,markdown,skills,urls,version,web}` — supporting packages.
+- `internal/{config,extract,folders,markdown,skills,urls,version,web}` — supporting packages.
   `extract` owns the **format vocabulary** (`ArtifactFormat`, `ArtifactBodyText`,
   `ValidArtifactFormat`) — resolve and extract through it; nothing upstream
   re-derives a file kind from its extension. `ArtifactBodyText` is also the **only**
@@ -58,7 +58,9 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   `Sanitize`, and `IndexRev` bumped whenever its output changes. `urls` owns the
   **URL policy** — `DashboardPath` for navigate events, `LinkHref` for markdown
   links, one scheme allowlist behind both, so a `javascript:` destination never
-  reaches a browser.
+  reaches a browser. `folders` owns the **folder identity** — route folder
+  comparisons through `Same` and `Contains`: they resolve and clean paths, and
+  fold letter case on case-insensitive platforms.
 
 ## Artifacts
 

@@ -1,11 +1,11 @@
 package db
 
 import (
-	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
+
+	"github.com/udit-001/harbor/internal/folders"
 )
 
 // Workspace directory bindings map a project folder to the workspace its
@@ -25,24 +25,59 @@ func (s *Store) BindWorkspaceDir(folder, workspaceName string) error {
 	if folder == "" {
 		return fmt.Errorf("cannot bind an empty folder")
 	}
-	_, err = s.db.Exec(`INSERT INTO workspace_bindings (folder_path, workspace_id, created_at)
-		VALUES (?, ?, ?)
-		ON CONFLICT(folder_path) DO UPDATE SET workspace_id = excluded.workspace_id`,
-		folder, wsID, nowTimestamp())
-	return err
+	return s.Tx(func(tx *Store) error {
+		all, err := tx.Bindings()
+		if err != nil {
+			return err
+		}
+		for _, b := range all {
+			if b.Folder == folder || !folders.Same(b.Folder, folder) {
+				continue
+			}
+			if _, err := tx.db.Exec(`DELETE FROM workspace_bindings WHERE folder_path = ?`, b.Folder); err != nil {
+				return err
+			}
+		}
+		_, err = tx.db.Exec(`INSERT INTO workspace_bindings (folder_path, workspace_id, created_at)
+			VALUES (?, ?, ?)
+			ON CONFLICT(folder_path) DO UPDATE SET workspace_id = excluded.workspace_id`,
+			folder, wsID, nowTimestamp())
+		return err
+	})
 }
 
-// UnbindWorkspaceDir removes the binding written on folder itself. removed
-// reports whether a row was there, so a repeated unbind can say so instead of
-// pretending it deleted something.
+// UnbindWorkspaceDir removes the binding written on folder itself, matching by
+// folder identity. removed reports whether a row was there, so a repeated
+// unbind can say so instead of pretending it deleted something.
 func (s *Store) UnbindWorkspaceDir(folder string) (removed bool, err error) {
 	folder = normalizeFolder(folder)
-	res, err := s.db.Exec(`DELETE FROM workspace_bindings WHERE folder_path = ?`, folder)
-	if err != nil {
-		return false, err
+	if folder == "" {
+		return false, nil
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	err = s.Tx(func(tx *Store) error {
+		all, err := tx.Bindings()
+		if err != nil {
+			return err
+		}
+		for _, b := range all {
+			if !folders.Same(b.Folder, folder) {
+				continue
+			}
+			res, err := tx.db.Exec(`DELETE FROM workspace_bindings WHERE folder_path = ?`, b.Folder)
+			if err != nil {
+				return err
+			}
+			n, err := res.RowsAffected()
+			if err != nil {
+				return err
+			}
+			if n > 0 {
+				removed = true
+			}
+		}
+		return nil
+	})
+	return removed, err
 }
 
 // Binding is one folder-to-workspace mapping.
@@ -76,7 +111,8 @@ func (s *Store) Bindings() ([]Binding, error) {
 }
 
 // BindingForDir returns the binding that governs dir: the deepest binding on
-// dir itself or on one of its ancestors. ok is false when nothing governs dir.
+// dir itself or on one of its ancestors, comparing by folder identity. ok is
+// false when nothing governs dir.
 func (s *Store) BindingForDir(dir string) (Binding, bool, error) {
 	dir = normalizeFolder(dir)
 	if dir == "" {
@@ -100,24 +136,22 @@ func (s *Store) BindingForDir(dir string) (Binding, bool, error) {
 }
 
 // BindingOnDir returns the binding written on dir itself, ignoring any binding
-// on a parent folder. Unbind needs this: removing a folder's binding must never
-// reach up and delete a parent's.
+// on a parent folder. Matching is by folder identity. Unbind needs this:
+// removing a folder's binding must never reach up and delete a parent's.
 func (s *Store) BindingOnDir(dir string) (Binding, bool, error) {
-	dir = normalizeFolder(dir)
-	if dir == "" {
+	if normalizeFolder(dir) == "" {
 		return Binding{}, false, nil
 	}
-	var b Binding
-	err := s.db.QueryRow(`SELECT b.folder_path, w.name FROM workspace_bindings b
-		JOIN workspaces w ON w.id = b.workspace_id
-		WHERE b.folder_path = ?`, dir).Scan(&b.Folder, &b.Workspace)
-	if err == sql.ErrNoRows {
-		return Binding{}, false, nil
-	}
+	all, err := s.Bindings()
 	if err != nil {
 		return Binding{}, false, err
 	}
-	return b, true, nil
+	for _, b := range all {
+		if folders.Same(b.Folder, dir) {
+			return b, true, nil
+		}
+	}
+	return Binding{}, false, nil
 }
 
 // WorkspaceForDir returns the name of the workspace bound to dir or any of
@@ -133,7 +167,7 @@ func (s *Store) WorkspaceForDir(dir string) (string, error) {
 
 // governs reports whether the binding covers dir itself or anything below it.
 func (b Binding) governs(dir string) bool {
-	return dir == b.Folder || strings.HasPrefix(dir, b.Folder+string(filepath.Separator))
+	return folders.Contains(dir, b.Folder)
 }
 
 // BindCwd binds the caller's current working directory to the named
@@ -149,7 +183,7 @@ func (s *Store) BindCwd(workspaceName string) (string, error) {
 	return normalizeFolder(cwd), nil
 }
 
-// normalizeFolder makes folder paths comparable: absolute and cleaned.
+// normalizeFolder makes a folder absolute and clean for storage and display.
 func normalizeFolder(folder string) string {
 	if folder == "" {
 		return ""

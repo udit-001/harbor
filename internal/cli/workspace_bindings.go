@@ -6,6 +6,7 @@ import (
 
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/folders"
 )
 
 // workspaceBindingsCmd makes bindings readable. Bind, unbind, and this list are
@@ -50,7 +51,7 @@ Examples:
 				result[i] = bindingJSON{
 					Folder:      b.Folder,
 					Workspace:   b.Workspace,
-					AppliesHere: hasHere && b.Folder == here.Folder,
+					AppliesHere: hasHere && folders.Same(b.Folder, here.Folder),
 				}
 			}
 			printJSON(result)
@@ -73,7 +74,7 @@ Examples:
 		// a column table would truncate them.
 		for _, b := range bindings {
 			marker := " "
-			if hasHere && b.Folder == here.Folder {
+			if hasHere && folders.Same(b.Folder, here.Folder) {
 				marker = "*"
 			}
 			fmt.Printf("  %s %s → %s\n", marker, b.Folder, b.Workspace)

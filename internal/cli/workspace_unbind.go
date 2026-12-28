@@ -18,9 +18,10 @@ var workspaceUnbindCmd = &cobra.Command{
 folder fall back to the current workspace.
 
 Unbinding is exact. It removes the binding written on that folder and leaves
-any parent folder's binding in place. When a parent's binding still covers the
-folder, the error names the folder to unbind instead. Unbinding a folder with
-no binding succeeds and says so, so a retry is safe.
+any parent folder's binding in place; on a case-insensitive platform, a
+letter-case difference is the same folder. When a parent's binding still covers
+the folder, the error names the folder to unbind instead. Unbinding a folder
+with no binding succeeds and says so, so a retry is safe.
 
 Examples:
   cd ~/Dev/payroll && harbor workspace unbind
