@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,44 @@ func TestPageAddResolvesBoundFolder(t *testing.T) {
 		t.Fatalf("page landed in %q, want boundws", ws.Name)
 	}
 	_ = db.PageStatusDraft
+}
+
+func TestBindJSONReportsBinding(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+
+	for _, name := range []string{"first", "second"} {
+		if _, err := createTestWorkspace(t, store, name, name, "", filepath.Join(home, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+
+	type bindJSON struct {
+		Folder            string `json:"folder"`
+		Workspace         string `json:"workspace"`
+		Bound             bool   `json:"bound"`
+		PreviousWorkspace string `json:"previous_workspace"`
+	}
+	decode := func(out string) bindJSON {
+		t.Helper()
+		var got bindJSON
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatalf("bind --json is not a JSON object: %v\n%s", err, out)
+		}
+		return got
+	}
+
+	got := decode(runWithStore(t, []string{"workspace", "bind", "first", "--dir", root, "--json"}, store))
+	if !got.Bound || got.Folder != root || got.Workspace != "first" || got.PreviousWorkspace != "" {
+		t.Fatalf("first bind JSON = %+v, want bound first at %s", got, root)
+	}
+
+	got = decode(runWithStore(t, []string{"workspace", "bind", "second", "--dir", root, "--json"}, store))
+	if !got.Bound || got.Workspace != "second" || got.PreviousWorkspace != "first" {
+		t.Fatalf("re-bind JSON = %+v, want bound second replacing first", got)
+	}
 }
 
 // An explicit --workspace still wins over the folder binding.

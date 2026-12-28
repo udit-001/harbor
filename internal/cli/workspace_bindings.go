@@ -41,16 +41,14 @@ Examples:
 		}
 
 		if jsonEnabled(cmd) {
-			type bindingJSON struct {
-				Folder      string `json:"folder"`
-				Workspace   string `json:"workspace"`
-				AppliesHere bool   `json:"applies_here"`
+			type listedBinding struct {
+				db.Binding
+				AppliesHere bool `json:"applies_here"`
 			}
-			result := make([]bindingJSON, len(bindings))
+			result := make([]listedBinding, len(bindings))
 			for i, b := range bindings {
-				result[i] = bindingJSON{
-					Folder:      b.Folder,
-					Workspace:   b.Workspace,
+				result[i] = listedBinding{
+					Binding:     b,
 					AppliesHere: hasHere && folders.Same(b.Folder, here.Folder),
 				}
 			}

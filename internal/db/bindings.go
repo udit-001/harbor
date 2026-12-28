@@ -85,8 +85,8 @@ func (s *Store) UnbindWorkspaceDir(folder string) (removed bool, err error) {
 // Folder is normalized (absolute, cleaned), so it is safe to print, compare,
 // and hand back to the --dir flag.
 type Binding struct {
-	Folder    string
-	Workspace string
+	Folder    string `json:"folder"`
+	Workspace string `json:"workspace"`
 }
 
 // Bindings returns every folder binding, ordered by folder path.

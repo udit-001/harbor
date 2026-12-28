@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/udit-001/harbor/internal/db"
 )
 
 // workspaceBindCmd maps the caller's current folder (or --dir) to a
@@ -22,7 +23,8 @@ unbind', and see every mapping with 'harbor workspace bindings'.
 
 Examples:
   cd ~/Dev/payroll && harbor workspace bind payroll-app
-  harbor workspace bind research --dir ~/notes/research`,
+  harbor workspace bind research --dir ~/notes/research
+  harbor workspace bind research --json`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
@@ -51,6 +53,21 @@ Examples:
 		if err != nil {
 			return formatError("failed to read folder bindings", err)
 		}
+
+		if jsonEnabled(cmd) {
+			type bindResult struct {
+				db.Binding
+				Bound             bool   `json:"bound"`
+				PreviousWorkspace string `json:"previous_workspace,omitempty"`
+			}
+			result := bindResult{Binding: bound, Bound: true}
+			if previous != "" && previous != bound.Workspace {
+				result.PreviousWorkspace = previous
+			}
+			printJSON(result)
+			return nil
+		}
+
 		fmt.Println()
 		fmt.Printf("  ✓ Bound %s → %s\n", bound.Folder, bound.Workspace)
 		if previous != "" && previous != args[0] {

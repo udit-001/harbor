@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/udit-001/harbor/internal/db"
 )
 
 // workspaceUnbindCmd is the inverse of `workspace bind`: it removes the binding
@@ -70,7 +71,10 @@ Examples:
 		}
 
 		if jsonEnabled(cmd) {
-			printJSON(map[string]any{"folder": exact.Folder, "workspace": exact.Workspace, "unbound": true})
+			printJSON(struct {
+				db.Binding
+				Unbound bool `json:"unbound"`
+			}{Binding: exact, Unbound: true})
 			return nil
 		}
 		fmt.Println()
