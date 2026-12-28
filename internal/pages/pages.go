@@ -23,6 +23,7 @@ package pages
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
@@ -58,23 +59,24 @@ type Create struct {
 }
 
 // Update changes one page by its stable slug. A nil field is left unchanged.
-// Content, when set, replaces the served file and re-indexes its body text;
-// the slug and the format never change.
+// Content replaces the served file and re-indexes its body text. Format changes
+// the page's format; without Content it reclassifies the stored bytes. The slug
+// never changes.
 type Update struct {
 	Slug        string
 	Title       *string
 	Description *string
 	Context     *string
 	Status      *string
+	Format      *string
 	Tags        *[]string
 	Content     *Content
 }
 
-// Content is a replacement file: its bytes, their origin, and the resolved
-// artifact format, which must match the page's format.
+// Content is a replacement file: its bytes and their origin. The format comes
+// from Update.Format, or the page's current format when Format is nil.
 type Content struct {
 	Source string
-	Format string
 	Data   []byte
 }
 
@@ -145,16 +147,34 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 		return db.Page{}, err
 	}
 
+	targetFormat := current.Format
+	if in.Format != nil {
+		if !extract.ValidArtifactFormat(*in.Format) {
+			return db.Page{}, fmt.Errorf("invalid artifact format %q (valid: %s)",
+				*in.Format, strings.Join(extract.AllArtifactFormats, ", "))
+		}
+		targetFormat = *in.Format
+	}
+
 	var bodyText *string
 	staged := ""
-	if in.Content != nil {
-		if in.Content.Format != current.Format {
-			return db.Page{}, fmt.Errorf("replacement file %q is %q but page %q is %q — provide a file in the page's format",
-				in.Content.Source, in.Content.Format, in.Slug, current.Format)
+	formatChanged := targetFormat != current.Format
+	if in.Content != nil || formatChanged {
+		var data []byte
+		var source string
+		if in.Content != nil {
+			data = in.Content.Data
+			source = in.Content.Source
+		} else {
+			source = artifacts.Path(w.dataDir, ws.Name, current.Slug, current.Format)
+			data, err = os.ReadFile(source)
+			if err != nil {
+				return db.Page{}, fmt.Errorf("read stored page: %w", err)
+			}
 		}
-		bt := extract.ArtifactBodyText(in.Content.Source, current.Format, in.Content.Data)
+		bt := extract.ArtifactBodyText(source, targetFormat, data)
 		bodyText = &bt
-		if staged, err = artifacts.Stage(w.dataDir, ws.Name, current.Slug, current.Format, in.Content.Data); err != nil {
+		if staged, err = artifacts.Stage(w.dataDir, ws.Name, current.Slug, targetFormat, data); err != nil {
 			return db.Page{}, err
 		}
 	}
@@ -166,7 +186,7 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 		}
 		return w.store.Tx(func(tx *db.Store) error {
 			if _, err := tx.UpdatePage(in.Slug, &current.Title, &current.Description,
-				&current.Context, &current.Status, nil, nil, &current.BodyText, &names); err != nil {
+				&current.Context, &current.Status, &current.Format, nil, &current.BodyText, &names); err != nil {
 				return err
 			}
 			// The rolled-back text is no longer known to be current, so the next
@@ -175,13 +195,24 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 		})
 	}
 
-	return w.write(staged, ws.Name, current.Slug, current.Format,
+	var format *string
+	if in.Format != nil {
+		format = &targetFormat
+	}
+	page, err := w.write(staged, ws.Name, current.Slug, targetFormat,
 		func(tx *db.Store) (db.Page, error) {
 			return tx.UpdatePage(in.Slug, in.Title, in.Description, in.Context,
-				in.Status, nil, nil, bodyText, in.Tags)
+				in.Status, format, nil, bodyText, in.Tags)
 		},
 		undo,
 	)
+	if err != nil {
+		return db.Page{}, err
+	}
+	if targetFormat != current.Format {
+		_ = os.Remove(artifacts.Path(w.dataDir, ws.Name, current.Slug, current.Format))
+	}
+	return page, nil
 }
 
 // Reindex re-derives a page's body text from the file harbor serves and stores

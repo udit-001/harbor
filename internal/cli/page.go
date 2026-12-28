@@ -93,7 +93,7 @@ Examples:
 		formatFlag, _ := cmd.Flags().GetString("format")
 		format := extract.ArtifactFormat(source, formatFlag)
 		if !extract.ValidArtifactFormat(format) {
-			return fmt.Errorf("cannot determine format of %q\n  Supported: %s\n  Or pass --format explicitly", source, formatChoices())
+			return formatInferenceError(source)
 		}
 
 		data, err := os.ReadFile(source)
@@ -212,18 +212,24 @@ Examples:
 var pageUpdateCmd = &cobra.Command{
 	Use:   "update <slug>",
 	Short: "Update a page in place",
-	Long: `Update a page by stable slug (find-then-update). The slug never changes.
-Use --title to rename, --description/--context to refresh provenance, --status
-to change readiness (draft/published/archived), and repeat --tag to replace the
-full tag set. Pass --file <path> to replace the page's content with a file in
-the same format. The new file is copied into the managed store and its body
-text is re-indexed.
+	Long: `Update a page by stable slug (find-then-update). The slug never changes,
+and tags, comments, and change history stay attached. Use --title to rename,
+--description/--context to refresh provenance, --status to change readiness
+(draft/published/archived), and repeat --tag to replace the full tag set.
+
+Pass --file <path> to replace the page's content. The page's format is inferred
+from the file; pass --format to override inference or to change the format of
+the stored bytes without a new file. The new file is copied into the managed
+store, its body text is re-indexed, and the old managed file is removed after
+the update commits.
 
 Examples:
   harbor page update monthly-totals --description "revised chart"
   harbor page update monthly-totals --status published
   harbor page update monthly-totals --tag finance --tag chart
-  harbor page update monthly-totals --file /tmp/new.html
+  harbor page update monthly-totals --file /tmp/revised.md
+  harbor page update monthly-totals --file /tmp/data --format markdown
+  harbor page update monthly-totals --format markdown
   harbor page update monthly-totals --file /tmp/new.html --status published`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -258,9 +264,13 @@ Examples:
 		}
 
 		filePath, _ := cmd.Flags().GetString("file")
+		formatFlag, _ := cmd.Flags().GetString("format")
+		if formatFlag != "" && !extract.ValidArtifactFormat(formatFlag) {
+			return fmt.Errorf("invalid --format %q\n  Valid: %s", formatFlag, formatChoices())
+		}
 
-		if filePath == "" && title == nil && description == nil && context == nil && status == nil && tags == nil {
-			return fmt.Errorf("nothing to update — pass --title, --description, --context, --status, --tag, and/or --file\n  harbor page update %q --description ...", slug)
+		if filePath == "" && formatFlag == "" && title == nil && description == nil && context == nil && status == nil && tags == nil {
+			return fmt.Errorf("nothing to update — pass --title, --description, --context, --status, --tag, --file, or --format\n  harbor page update %q --description ...", slug)
 		}
 
 		// The managed file is the content harbor serves; resolve its workspace
@@ -271,9 +281,9 @@ Examples:
 		}
 
 		// Content is the one thing that makes an edit reach the human; the
-		// writer stages it, indexes it, and publishes it last. The module owns
-		// the format check: a replacement must match the page's format.
+		// writer stages it, indexes it, and publishes it last.
 		var content *pages.Content
+		var format *string
 		if filePath != "" {
 			data, rerr := os.ReadFile(filePath)
 			if rerr != nil {
@@ -282,8 +292,14 @@ Examples:
 			if strings.TrimSpace(string(data)) == "" {
 				return fmt.Errorf("--file %q is empty or blank — refusing to blank the page", filePath)
 			}
-			format := extract.ArtifactFormat(filePath, "")
-			content = &pages.Content{Source: filePath, Format: format, Data: data}
+			resolved := extract.ArtifactFormat(filePath, formatFlag)
+			if !extract.ValidArtifactFormat(resolved) {
+				return formatInferenceError(filePath)
+			}
+			format = &resolved
+			content = &pages.Content{Source: filePath, Data: data}
+		} else if formatFlag != "" {
+			format = &formatFlag
 		}
 
 		updated, err := pages.NewWriter(s, serverid.DataDir()).Update(pages.Update{
@@ -292,6 +308,7 @@ Examples:
 			Description: description,
 			Context:     context,
 			Status:      status,
+			Format:      format,
 			Tags:        tags,
 			Content:     content,
 		})
@@ -349,10 +366,14 @@ Examples:
 }
 
 // formatChoices renders the closed artifact-format vocabulary. Flag help,
-// validation errors, and page add's inference failure share it so the accepted
+// validation errors, and format inference failures share it so the accepted
 // list cannot drift from extract.
 func formatChoices() string {
 	return strings.Join(extract.AllArtifactFormats, ", ")
+}
+
+func formatInferenceError(source string) error {
+	return fmt.Errorf("cannot determine format of %q\n  Supported: %s\n  Pass --format <format>", source, formatChoices())
 }
 
 // pageSortChoices renders the accepted --sort keys. A key whose label differs
@@ -438,7 +459,8 @@ func init() {
 	pageUpdateCmd.Flags().String("context", "", "Replace the page context")
 	pageUpdateCmd.Flags().String("status", "", "Set status: draft, published, archived")
 	pageUpdateCmd.Flags().StringArray("tag", nil, "Replace the full tag set (repeatable)")
-	pageUpdateCmd.Flags().String("file", "", "Replace the page content with a file in the same format")
+	pageUpdateCmd.Flags().String("file", "", "Replace the page content; the file may change the page's format")
+	pageUpdateCmd.Flags().String("format", "", "Artifact format for the result: "+formatChoices()+" (default: inferred from --file, else the current format)")
 }
 
 func printPagesJSON(s *db.Store, pages []db.Page) error {

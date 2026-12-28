@@ -168,35 +168,141 @@ func jsonTime(t *testing.T, out, field string) time.Time {
 	return ts
 }
 
-func TestPageUpdateRejectsMismatchedFile(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("HARBOR_DATA_DIR", dir)
+func TestPageUpdateFileChangesFormatInPlace(t *testing.T) {
+	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)
 	defer cleanup()
-	if _, err := createTestWorkspace(t, store, "ws", "ws", "", filepath.Join(dir, "wsdir")); err != nil {
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
 		t.Fatal(err)
 	}
-	pdf := filepath.Join("..", "extract", "testdata", "sample.pdf")
-	original, err := os.ReadFile(pdf)
-	if err != nil {
-		t.Fatal(err)
-	}
-	runWithStore(t, []string{"page", "add", pdf, "--workspace", "ws", "--title", "report"}, store)
+	runWithStore(t, []string{"tag", "create", "keep", "--description", "kept"}, store)
+	src := writeBodyFile(t, "<html><body><p>old body marker</p></body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "report", "--tag", "keep"}, store)
 
-	src := filepath.Join(dir, "replacement.txt")
-	if err := os.WriteFile(src, []byte("wrong format"), 0o600); err != nil {
+	before, err := store.PageBySlug("report")
+	if err != nil {
+		t.Fatalf("read page: %v", err)
+	}
+	comment, err := store.CreateComment("report", "", "", "general", "check this")
+	if err != nil {
+		t.Fatalf("create comment: %v", err)
+	}
+	if _, err := store.CreateChange("report", "cf-1", comment.ID, "edit", "desc"); err != nil {
+		t.Fatalf("create change: %v", err)
+	}
+
+	newSrc := filepath.Join(t.TempDir(), "revised.md")
+	if err := os.WriteFile(newSrc, []byte("# fresh markdown marker"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := runWithStoreErr(t, []string{"page", "update", "report", "--file", src, "--status", "published"}, store); err == nil {
-		t.Fatalf("update accepted a text file for a PDF: %s", out)
+	out := runWithStore(t, []string{"page", "update", "report", "--file", newSrc, "--status", "published"}, store)
+	if !strings.Contains(out, "Page updated") {
+		t.Fatalf("update missing confirmation:\n%s", out)
 	}
-	managed, err := os.ReadFile(artifacts.Path(dir, "ws", "report", "pdf"))
-	if err != nil || !bytes.Equal(managed, original) {
-		t.Fatalf("rejected update changed the PDF: %v", err)
+
+	after, err := store.PageBySlug("report")
+	if err != nil {
+		t.Fatalf("read updated page: %v", err)
 	}
+	if after.ID != before.ID || after.Format != "markdown" || after.Status != "published" {
+		t.Fatalf("updated page = %+v, want same id, markdown format, published status", after)
+	}
+	managed := artifacts.Path(serverid.DataDir(), "ws", "report", "markdown")
+	data, err := os.ReadFile(managed)
+	if err != nil || !strings.Contains(string(data), "fresh markdown marker") {
+		t.Fatalf("new format managed file = %q (%v)", data, err)
+	}
+	if _, err := os.Stat(artifacts.Path(serverid.DataDir(), "ws", "report", "html")); !os.IsNotExist(err) {
+		t.Fatalf("old format managed file still exists: %v", err)
+	}
+	tags, err := store.TagsForPage("report")
+	if err != nil || len(tags) != 1 || tags[0].Name != "keep" {
+		t.Fatalf("tags = %+v (%v), want [keep]", tags, err)
+	}
+	comments, err := store.ListComments(db.CommentFilter{PageSlug: "report"})
+	if err != nil || len(comments) != 1 {
+		t.Fatalf("comments = %+v (%v), want 1", comments, err)
+	}
+	changes, err := store.ListChanges("report", 0)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("changes = %+v (%v), want 1", changes, err)
+	}
+	if got := runWithStore(t, []string{"page", "list", "--search", "fresh markdown"}, store); !strings.Contains(got, "report") {
+		t.Fatalf("search missed the new format body:\n%s", got)
+	}
+	if got := runWithStore(t, []string{"page", "list", "--search", "old body marker"}, store); strings.Contains(got, "report") {
+		t.Fatalf("search still returns old body:\n%s", got)
+	}
+	read := runWithStore(t, []string{"page", "read", "report", "--json"}, store)
+	if !strings.Contains(read, `"format": "markdown"`) || !strings.Contains(read, "report.markdown") {
+		t.Fatalf("read does not report new format/path:\n%s", read)
+	}
+}
+
+func TestPageUpdateFormatOverride(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := writeBodyFile(t, "<html><body><p>old body</p></body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "report"}, store)
+
+	newSrc := filepath.Join(t.TempDir(), "payload.data")
+	if err := os.WriteFile(newSrc, []byte("# override marker"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runWithStoreErr(t, []string{"page", "update", "report", "--file", newSrc}, store); err == nil {
+		t.Fatal("update accepted an undetectable file without --format")
+	} else if !strings.Contains(err.Error(), "--format") {
+		t.Fatalf("inference error should point at --format: %v", err)
+	}
+	runWithStore(t, []string{"page", "update", "report", "--file", newSrc, "--format", "markdown"}, store)
+
 	page, err := store.PageBySlug("report")
-	if err != nil || page.Status != "draft" {
-		t.Fatalf("rejected update changed metadata: %+v (%v)", page, err)
+	if err != nil || page.Format != "markdown" || !strings.Contains(page.BodyText, "override marker") {
+		t.Fatalf("updated page = %+v (%v), want markdown with override body", page, err)
+	}
+}
+
+func TestPageUpdateFormatOnlyReclassifies(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := writeBodyFile(t, "<html><body><p>reclass body marker</p></body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "report"}, store)
+
+	runWithStore(t, []string{"page", "update", "report", "--format", "text"}, store)
+	page, err := store.PageBySlug("report")
+	if err != nil || page.Format != "text" {
+		t.Fatalf("page format = %q (%v), want text", page.Format, err)
+	}
+	if _, err := os.Stat(artifacts.Path(serverid.DataDir(), "ws", "report", "html")); !os.IsNotExist(err) {
+		t.Fatalf("old format managed file still exists: %v", err)
+	}
+	data, err := os.ReadFile(artifacts.Path(serverid.DataDir(), "ws", "report", "text"))
+	if err != nil || !strings.Contains(string(data), "reclass body marker") {
+		t.Fatalf("reclassified file = %q (%v)", data, err)
+	}
+}
+
+func TestPageUpdateRejectsInvalidFormat(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := writeBodyFile(t, "<html><body><p>body</p></body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "report"}, store)
+
+	_, err := runWithStoreErr(t, []string{"page", "update", "report", "--format", "zip"}, store)
+	if err == nil || !strings.Contains(err.Error(), "html, markdown, pdf, text, svg, image, excalidraw") {
+		t.Fatalf("invalid format error = %v, want valid format list", err)
 	}
 }
 

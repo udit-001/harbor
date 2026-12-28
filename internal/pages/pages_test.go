@@ -163,7 +163,7 @@ func TestUpdateUnknownTagLeavesPageIntact(t *testing.T) {
 	_, err := w.Update(Update{
 		Slug:    "tagged-page",
 		Tags:    &bad,
-		Content: &Content{Source: "/src/new.html", Format: "html", Data: html("new body")},
+		Content: &Content{Source: "/src/new.html", Data: html("new body")},
 	})
 	if err == nil {
 		t.Fatal("update with an unknown tag succeeded")
@@ -209,7 +209,7 @@ func TestUpdatePublishFailureRollsTheRowBack(t *testing.T) {
 	desc := "after"
 	_, err := w.Update(Update{
 		Slug: "chart", Description: &desc,
-		Content: &Content{Source: "/src/b.html", Format: "html", Data: html("new body")},
+		Content: &Content{Source: "/src/b.html", Data: html("new body")},
 	})
 	if err == nil {
 		t.Fatal("update succeeded despite an unwritable served path")
@@ -224,24 +224,130 @@ func TestUpdatePublishFailureRollsTheRowBack(t *testing.T) {
 	}
 }
 
-func TestUpdateRejectsFormatChange(t *testing.T) {
+func TestUpdateChangesFormatInPlace(t *testing.T) {
 	w, store, dataDir := newWriter(t)
 	ws := seedWorkspace(t, store, "ws")
+	if _, err := store.CreateTag("keep", "kept"); err != nil {
+		t.Fatalf("create tag: %v", err)
+	}
+	created, err := w.Create(Create{
+		Workspace: ws, Title: "doc", Source: "/src/doc.html", Format: "html",
+		Data: html("old body"), Tags: []string{"keep"},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	comment, err := store.CreateComment(created.Slug, "", "", "general", "check this")
+	if err != nil {
+		t.Fatalf("create comment: %v", err)
+	}
+	if _, err := store.CreateChange(created.Slug, "cf-1", comment.ID, "edit", "desc"); err != nil {
+		t.Fatalf("create change: %v", err)
+	}
+
+	markdown := "markdown"
+	page, err := w.Update(Update{
+		Slug:    created.Slug,
+		Format:  &markdown,
+		Content: &Content{Source: "/src/doc.md", Data: []byte("# new body marker")},
+	})
+	if err != nil {
+		t.Fatalf("format-changing update: %v", err)
+	}
+
+	if page.ID != created.ID || page.Slug != created.Slug {
+		t.Fatalf("format change replaced the page row: %+v, want id=%d slug=%q", page, created.ID, created.Slug)
+	}
+	if page.Format != markdown || !strings.Contains(page.BodyText, "new body marker") {
+		t.Fatalf("updated page = %+v, want markdown with new body text", page)
+	}
+	if got := servedFile(t, dataDir, "ws", "doc", "markdown"); !strings.Contains(got, "new body marker") {
+		t.Fatalf("new format served file = %q", got)
+	}
+	if _, err := os.Stat(artifacts.Path(dataDir, "ws", "doc", "html")); !os.IsNotExist(err) {
+		t.Fatalf("old format served file still exists: %v", err)
+	}
+	tags, err := store.TagsForPage(created.Slug)
+	if err != nil || len(tags) != 1 || tags[0].Name != "keep" {
+		t.Fatalf("tags = %+v (%v), want [keep]", tags, err)
+	}
+	comments, err := store.ListComments(db.CommentFilter{PageSlug: created.Slug})
+	if err != nil || len(comments) != 1 {
+		t.Fatalf("comments = %+v (%v), want 1", comments, err)
+	}
+	changes, err := store.ListChanges(created.Slug, 0)
+	if err != nil || len(changes) != 1 {
+		t.Fatalf("changes = %+v (%v), want 1", changes, err)
+	}
+}
+
+func TestUpdateFormatPublishFailureRollsBack(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+	if _, err := store.CreateTag("keep", "kept"); err != nil {
+		t.Fatalf("create tag: %v", err)
+	}
+	created, err := w.Create(Create{
+		Workspace: ws, Title: "doc", Source: "/src/doc.html", Format: "html",
+		Data: html("old body"), Tags: []string{"keep"},
+	})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	// A directory at the new path blocks os.Rename.
+	if err := os.Mkdir(artifacts.Path(dataDir, "ws", created.Slug, "markdown"), 0o755); err != nil {
+		t.Fatalf("block new format path: %v", err)
+	}
+
+	markdown := "markdown"
+	_, err = w.Update(Update{
+		Slug:    created.Slug,
+		Format:  &markdown,
+		Content: &Content{Source: "/src/doc.md", Data: []byte("# new body")},
+	})
+	if err == nil {
+		t.Fatal("update succeeded despite an unwritable new format path")
+	}
+
+	page, rerr := store.PageBySlug(created.Slug)
+	if rerr != nil {
+		t.Fatalf("read row: %v", rerr)
+	}
+	if page.Format != "html" || !strings.Contains(page.BodyText, "old body") {
+		t.Fatalf("rollback left new format or body in row: %+v", page)
+	}
+	if got := servedFile(t, dataDir, "ws", created.Slug, "html"); !strings.Contains(got, "old body") {
+		t.Fatalf("rollback changed the old served file: %q", got)
+	}
+	tags, err := store.TagsForPage(created.Slug)
+	if err != nil || len(tags) != 1 || tags[0].Name != "keep" {
+		t.Fatalf("rollback changed tags to %+v (%v), want [keep]", tags, err)
+	}
+}
+
+func TestUpdateFormatOnlyReclassifiesStoredBytes(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+	body := []byte("# heading words")
 	if _, err := w.Create(Create{
-		Workspace: ws, Title: "doc", Source: "/src/doc.html", Format: "html", Data: html("body"),
+		Workspace: ws, Title: "notes", Source: "/src/notes.md", Format: "markdown", Data: body,
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
 
-	_, err := w.Update(Update{
-		Slug:    "doc",
-		Content: &Content{Source: "/src/doc.md", Format: "markdown", Data: []byte("# body")},
-	})
-	if err == nil || !strings.Contains(err.Error(), "markdown") {
-		t.Fatalf("format-changing update error = %v, want a format error", err)
+	text := "text"
+	page, err := w.Update(Update{Slug: "notes", Format: &text})
+	if err != nil {
+		t.Fatalf("format-only update: %v", err)
 	}
-	if got := servedFile(t, dataDir, "ws", "doc", "html"); !strings.Contains(got, "body") {
-		t.Fatalf("rejected update changed the served file: %q", got)
+	if page.Format != text || !strings.Contains(page.BodyText, "heading words") {
+		t.Fatalf("updated page = %+v, want text with stored body text", page)
+	}
+	if got := servedFile(t, dataDir, "ws", "notes", text); got != string(body) {
+		t.Fatalf("reclassified file = %q, want %q", got, body)
+	}
+	if _, err := os.Stat(artifacts.Path(dataDir, "ws", "notes", "markdown")); !os.IsNotExist(err) {
+		t.Fatalf("old format served file still exists: %v", err)
 	}
 }
 
@@ -264,7 +370,7 @@ func TestUpdateReplacesContentAndTags(t *testing.T) {
 	page, err := w.Update(Update{
 		Slug:    "chart",
 		Tags:    &after,
-		Content: &Content{Source: "/src/b.html", Format: "html", Data: html("new body")},
+		Content: &Content{Source: "/src/b.html", Data: html("new body")},
 	})
 	if err != nil {
 		t.Fatalf("update: %v", err)

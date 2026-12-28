@@ -35,10 +35,12 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
 - `internal/pages/` — the **page write**. `Create`, `Update`, and `Reindex` are the
   only ways to write a page: they extract, stage, commit row plus tags in one
   transaction, then rename the file into place last. Don't stage or commit a page
-  file from a caller. Every write stamps `extract.IndexRev` on the row, and
-  `RepairIndex` re-derives the text of pages stamped with an older one, so a
-  change to extraction reaches the library that already exists. Reindexing is a
-  repair: it never touches `updated_at`.
+  file from a caller. `Update` changes a page's format in place and keeps its row,
+  slug, tags, comments, and history: stage under the new `<slug>.<format>`, publish
+  the new file, then remove the old-format file. Every write stamps
+  `extract.IndexRev` on the row, and `RepairIndex` re-derives the text of pages
+  stamped with an older one, so a change to extraction reaches the library that
+  already exists. Reindexing is a repair: it never touches `updated_at`.
 - `internal/workspaces/` — the **workspace lifecycle**. `Create` and `Delete` are the
   only ways to make or remove a workspace folder: they resolve the absolute path,
   record whether Harbor created the folder (`workspaces.created_by_harbor`), and

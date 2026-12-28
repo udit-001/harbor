@@ -70,11 +70,13 @@ harbor page read <slug> --json
 harbor page update <slug> --description "Revised totals"
 harbor page update <slug> --status published
 harbor page update <slug> --tag finance --tag chart
-harbor page update <slug> --file revised.md
+harbor page update <slug> --file revised.md      # May change the page's format
+harbor page update <slug> --file data --format markdown
+harbor page update <slug> --format text             # Reclassify the stored bytes
 harbor page delete <slug>                            # Remove the page and its managed file
 ```
 
-**Served copy:** `page read --json` reports `managedPath`. Revise the working file, then push it with `page update --file`. The replacement must match the page's format; Harbor replaces the served copy and refreshes its search index. Without `--file`, `page update` changes metadata only. `page update --tag` replaces the full tag set; repeat it for each tag to keep. Set status to `draft`, `published`, or `archived` with `--status`.
+**Served copy:** `page read --json` reports `managedPath`. Revise the working file, then push it with `page update --file`. The page's format follows the file; pass `--format` to override inference or to change the format of the stored bytes without a new file. The update runs in place, so the slug, tags, comments, and change history stay attached. Harbor replaces the served copy, refreshes its search index, and removes the old managed file after the new one commits. Without `--file` or `--format`, `page update` changes metadata only. `page update --tag` replaces the full tag set; repeat it for each tag to keep. Set status to `draft`, `published`, or `archived` with `--status`.
 
 **Download:** Open the page and click **Download artifact** beside **Pop out**. It saves the original stored bytes with a usable filename, without comments, walkthrough records, or workspace assets. Use it for an attachment; **Pop out** opens the raw file at a local URL. HTML or SVG that references separate assets may look different away from Harbor.
 
