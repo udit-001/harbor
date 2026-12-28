@@ -61,6 +61,23 @@ func TestErrorOutputUsageErrors(t *testing.T) {
 	}
 }
 
+func TestErrorOutputNotFoundOmitsDriverText(t *testing.T) {
+	testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+
+	_, err := runWithStoreErr(t, []string{"page", "read", "missing-page"}, store)
+	if err == nil {
+		t.Fatal("want an error for a missing page")
+	}
+	if got, want := err.Error(), `page "missing-page" not found`; got != want {
+		t.Errorf("error = %q, want %q", got, want)
+	}
+	if strings.Contains(err.Error(), "no rows") {
+		t.Errorf("error leaks driver text: %q", err)
+	}
+}
+
 func TestErrorOutputAppErrorOmitsUsage(t *testing.T) {
 	newRootForTest()
 	testenv.Sandbox(t)
