@@ -80,14 +80,13 @@ func scanChanges(rows RowScanner) ([]Change, error) {
 // normalizeCommentStatus coerces an optional status to a valid value: empty
 // becomes open; anything else must be a real status or it errors.
 func normalizeCommentStatus(status string) (string, error) {
-	switch status {
-	case "":
+	if status == "" {
 		return CommentStatusOpen, nil
-	case CommentStatusOpen, CommentStatusInProgress, CommentStatusDone:
-		return status, nil
-	default:
-		return "", fmt.Errorf("comment status must be one of: open, in-progress, done (got %q)", status)
 	}
+	if !ValidCommentStatus(status) {
+		return "", fmt.Errorf("comment status must be one of: %s (got %q)", strings.Join(AllCommentStatuses, ", "), status)
+	}
+	return status, nil
 }
 
 // CommentFilter narrows ListComments. All fields are optional: zero values mean

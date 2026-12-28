@@ -22,6 +22,19 @@ const (
 	PageStatusArchived  = "archived"
 )
 
+// AllPageStatuses is the closed set of page statuses, in display order.
+var AllPageStatuses = []string{PageStatusDraft, PageStatusPublished, PageStatusArchived}
+
+// ValidPageStatus reports whether status is a known page status.
+func ValidPageStatus(status string) bool {
+	for _, known := range AllPageStatuses {
+		if status == known {
+			return true
+		}
+	}
+	return false
+}
+
 // Page is the atomic artifact in harbor: a standalone file the agent produced,
 // imported into a managed store and owned by exactly one workspace. Title is
 // the required display label. Slug is the library-wide stable handle; a caller
@@ -74,6 +87,19 @@ const (
 	CommentStatusInProgress = "in-progress"
 	CommentStatusDone       = "done"
 )
+
+// AllCommentStatuses is the closed set of comment lifecycle states, in order.
+var AllCommentStatuses = []string{CommentStatusOpen, CommentStatusInProgress, CommentStatusDone}
+
+// ValidCommentStatus reports whether status is a known comment lifecycle state.
+func ValidCommentStatus(status string) bool {
+	for _, known := range AllCommentStatuses {
+		if status == known {
+			return true
+		}
+	}
+	return false
+}
 
 // Anchor is a single reference to a spot in the page a comment is attached to.
 // Kind mirrors the legacy CommentType: text (a quoted selection), element (a

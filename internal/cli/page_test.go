@@ -621,6 +621,9 @@ func TestSearchCommandRanksByRelevanceAndSortOverrides(t *testing.T) {
 	if _, err := runWithStoreErr(t, []string{"search", "hero", "--sort", "bogus"}, store); err == nil {
 		t.Error("expected invalid --sort to error")
 	}
+	if _, err := runWithStoreErr(t, []string{"search", "hero", "--status", "closed"}, store); err == nil {
+		t.Error("expected invalid --status to error")
+	}
 	if _, err := runWithStoreErr(t, []string{"search", "hero", "--dir", "asc"}, store); err == nil {
 		t.Error("expected --dir without --sort to error")
 	}
@@ -774,6 +777,7 @@ func TestPageListRejectsUnknownFilterSortValues(t *testing.T) {
 		args []string
 		want string
 	}{
+		{"status", []string{"page", "list", "--status", "closed"}, "draft, published, archived"},
 		{"format", []string{"page", "list", "--format", "zip"}, "html, markdown, pdf, text, svg, image, excalidraw"},
 		{"sort", []string{"page", "list", "--sort", "bogus"}, "updated, created, title, feedback"},
 		{"dir", []string{"page", "list", "--dir", "sideways"}, "asc, desc"},

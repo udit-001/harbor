@@ -40,14 +40,13 @@ func scanPages(rows RowScanner) ([]Page, error) {
 // becomes draft; anything else must be a real status or it errors. Mirrors the
 // exactly N states" invariant.
 func normalizePageStatus(status string) (string, error) {
-	switch status {
-	case "":
+	if status == "" {
 		return PageStatusDraft, nil
-	case PageStatusDraft, PageStatusPublished, PageStatusArchived:
-		return status, nil
-	default:
-		return "", fmt.Errorf("page status must be one of: draft, published, archived (got %q)", status)
 	}
+	if !ValidPageStatus(status) {
+		return "", fmt.Errorf("page status must be one of: %s (got %q)", strings.Join(AllPageStatuses, ", "), status)
+	}
+	return status, nil
 }
 
 // normalizePageFormat coerces an optional format to a valid value: empty

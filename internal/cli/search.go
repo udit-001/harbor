@@ -51,6 +51,10 @@ Examples:
 			return fmt.Errorf("a search query is required (or pass --rebuild-index to rebuild)\n  harbor search \"<query>\"")
 		}
 
+		status, _ := cmd.Flags().GetString("status")
+		if err := validatePageStatus(status); err != nil {
+			return err
+		}
 		sortFlag, _ := cmd.Flags().GetString("sort")
 		dirFlag, _ := cmd.Flags().GetString("dir")
 		if err := validatePageSortDir(sortFlag, dirFlag); err != nil {
@@ -70,7 +74,7 @@ Examples:
 		}
 
 		filter := db.PageFilter{Query: args[0], Sort: db.PageSortRelevance}
-		filter.Status, _ = cmd.Flags().GetString("status")
+		filter.Status = status
 		filter.WorkspaceSlug, _ = cmd.Flags().GetString("workspace")
 		filter.TagName, _ = cmd.Flags().GetString("tag")
 		if sortFlag != "" {
@@ -161,7 +165,7 @@ func init() {
 	rootCmd.AddCommand(searchCmd)
 	searchCmd.Flags().Bool("rebuild-index", false, "Re-derive page text that came from an older extraction")
 	searchCmd.Flags().Bool("force", false, "With --rebuild-index: re-derive the whole library")
-	searchCmd.Flags().String("status", "", "Filter by status: draft, published, archived")
+	searchCmd.Flags().String("status", "", "Filter by status: "+pageStatusChoices())
 	searchCmd.Flags().String("workspace", "", "Filter by workspace name")
 	searchCmd.Flags().String("tag", "", "Filter by tag name")
 	searchCmd.Flags().String("sort", "", "Override relevance ranking with: "+pageSortChoices())

@@ -162,6 +162,9 @@ Examples:
 	RunE: func(cmd *cobra.Command, args []string) error {
 		s := mustStore(cmd)
 		status, _ := cmd.Flags().GetString("status")
+		if err := validatePageStatus(status); err != nil {
+			return err
+		}
 		workspace, _ := cmd.Flags().GetString("workspace")
 		tag, _ := cmd.Flags().GetString("tag")
 		search, _ := cmd.Flags().GetString("search")
@@ -259,8 +262,8 @@ Examples:
 			context = &v
 		}
 		if v, _ := cmd.Flags().GetString("status"); v != "" {
-			if v != db.PageStatusDraft && v != db.PageStatusPublished && v != db.PageStatusArchived {
-				return fmt.Errorf("--status must be one of: draft, published, archived (got %q)", v)
+			if err := validatePageStatus(v); err != nil {
+				return err
 			}
 			status = &v
 		}
@@ -411,6 +414,17 @@ func pageSortDirDefault() string {
 	return strings.Join(asc, ", ") + " asc, others desc"
 }
 
+func pageStatusChoices() string {
+	return strings.Join(db.AllPageStatuses, ", ")
+}
+
+func validatePageStatus(status string) error {
+	if status != "" && !db.ValidPageStatus(status) {
+		return fmt.Errorf("invalid --status %q\n  Valid: %s", status, pageStatusChoices())
+	}
+	return nil
+}
+
 // validatePageListFlags rejects values outside the domain vocabulary at the
 // CLI boundary. Unlike the dashboard URL, which normalizes unknown values for
 // old links, the caller here is an agent: a typo must not silently become "all
@@ -455,7 +469,7 @@ func init() {
 	pageAddCmd.Flags().String("description", "", "What the page shows (reader summary)")
 	pageAddCmd.Flags().String("context", "", "Where it came from / why it exists (provenance)")
 	pageAddCmd.Flags().StringArray("tag", nil, "Attach a tag (repeatable; tags must already exist)")
-	pageListCmd.Flags().String("status", "", "Filter by status: draft, published, archived")
+	pageListCmd.Flags().String("status", "", "Filter by status: "+pageStatusChoices())
 	pageListCmd.Flags().String("workspace", "", "Filter by workspace name")
 	pageListCmd.Flags().String("tag", "", "Filter by tag name")
 	pageListCmd.Flags().String("format", "", "Filter by artifact format: "+formatChoices())
@@ -465,7 +479,7 @@ func init() {
 	pageUpdateCmd.Flags().String("title", "", "Replace the page title (slug stays stable)")
 	pageUpdateCmd.Flags().String("description", "", "Replace the page description")
 	pageUpdateCmd.Flags().String("context", "", "Replace the page context")
-	pageUpdateCmd.Flags().String("status", "", "Set status: draft, published, archived")
+	pageUpdateCmd.Flags().String("status", "", "Set status: "+pageStatusChoices())
 	pageUpdateCmd.Flags().StringArray("tag", nil, "Replace the full tag set (repeatable)")
 	pageUpdateCmd.Flags().String("file", "", "Replace the page content; the file may change the page's format")
 	pageUpdateCmd.Flags().String("format", "", "Artifact format for the result: "+formatChoices()+" (default: inferred from --file, else the current format)")

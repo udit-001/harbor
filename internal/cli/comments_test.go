@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/testenv"
 )
 
 func seedCommentsForCLI(t *testing.T, s *db.Store) {
@@ -54,6 +55,50 @@ func TestCommentsListAndUpdate(t *testing.T) {
 	done := runWithStore(t, []string{"comments", "list", "--status", "in-progress"}, store)
 	if !strings.Contains(done, "widen it") {
 		t.Fatalf("list --status in-progress missing comment:\n%s", done)
+	}
+}
+
+func TestCommentsRejectUnknownStatus(t *testing.T) {
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	seedCommentsForCLI(t, store)
+
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{"list", []string{"comments", "list", "--status", "closed"}},
+		{"update", []string{"comments", "update", "1", "--status", "closed"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			out, err := runWithStoreErr(t, tc.args, store)
+			if err == nil {
+				t.Fatalf("%v accepted unknown status, output:\n%s", tc.args, out)
+			}
+			for _, want := range []string{`"closed"`, "open", "in-progress", "done"} {
+				if !strings.Contains(err.Error(), want) {
+					t.Errorf("error %q missing %q", err.Error(), want)
+				}
+			}
+			if strings.Contains(out, "No ") || strings.Contains(out, "widen it") {
+				t.Errorf("unknown status printed results instead of failing:\n%s", out)
+			}
+		})
+	}
+}
+
+func TestCommentsListUnknownStatusExitsOne(t *testing.T) {
+	testenv.Sandbox(t)
+	t.Setenv("HARBOR_DATA_DIR", t.TempDir())
+	newRootForTest()
+	var buf bytes.Buffer
+	if code := execute([]string{"comments", "list", "--status", "closed"}, &buf); code != 1 {
+		t.Fatalf("exit code = %d, want 1\nstderr:\n%s", code, buf.String())
+	}
+	out := buf.String()
+	if !strings.Contains(out, "Error: ") || !strings.Contains(out, "open, in-progress, done") {
+		t.Fatalf("stderr should name the valid statuses:\n%s", out)
 	}
 }
 

@@ -45,8 +45,11 @@ Examples:
   harbor comments list --status done`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		s := mustStore(cmd)
 		status, _ := cmd.Flags().GetString("status")
+		if err := validateCommentStatus(status); err != nil {
+			return err
+		}
+		s := mustStore(cmd)
 		page, _ := cmd.Flags().GetString("page")
 
 		comments, err := s.ListComments(db.CommentFilter{PageSlug: page, Status: status})
@@ -111,7 +114,10 @@ Examples:
 		}
 		status, _ := cmd.Flags().GetString("status")
 		if status == "" {
-			return fmt.Errorf("--status is required (open, in-progress, done)\n  harbor comments update %d --status done", id)
+			return fmt.Errorf("--status is required (%s)\n  harbor comments update %d --status done", commentStatusChoices(), id)
+		}
+		if err := validateCommentStatus(status); err != nil {
+			return err
 		}
 
 		updated, err := s.UpdateCommentStatus(id, status)
@@ -135,8 +141,19 @@ func init() {
 	commentsCmd.AddCommand(commentsWatchCmd)
 	commentsCmd.AddCommand(commentsUpdateCmd)
 	commentsListCmd.Flags().String("page", "", "Filter by page slug")
-	commentsListCmd.Flags().String("status", db.CommentStatusOpen, "Filter by status: open (default), in-progress, done")
-	commentsUpdateCmd.Flags().String("status", "", "Set status: open, in-progress, done")
+	commentsListCmd.Flags().String("status", db.CommentStatusOpen, "Filter by status: "+commentStatusChoices()+" (default: open)")
+	commentsUpdateCmd.Flags().String("status", "", "Set status: "+commentStatusChoices())
+}
+
+func commentStatusChoices() string {
+	return strings.Join(db.AllCommentStatuses, ", ")
+}
+
+func validateCommentStatus(status string) error {
+	if !db.ValidCommentStatus(status) {
+		return fmt.Errorf("invalid --status %q\n  Valid: %s", status, commentStatusChoices())
+	}
+	return nil
 }
 
 // parseCommentID parses a comment id argument (a positive integer).
