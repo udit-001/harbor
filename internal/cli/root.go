@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/config"
@@ -181,8 +182,9 @@ func formatError(msg string, err error) error {
 }
 
 func truncate(s string, max int) string {
-	if len(s) > max {
-		return s[:max-3] + "..."
+	runes := []rune(s)
+	if len(runes) > max {
+		return string(runes[:max-3]) + "..."
 	}
 	return s
 }
@@ -249,12 +251,12 @@ func formatTable(header []string, rows [][]string) string {
 	}
 	colWidths := make([]int, len(header))
 	for i, h := range header {
-		colWidths[i] = len(h)
+		colWidths[i] = utf8.RuneCountInString(h)
 	}
 	for _, row := range rows {
 		for i, cell := range row {
-			if len(cell) > colWidths[i] {
-				colWidths[i] = len(cell)
+			if n := utf8.RuneCountInString(cell); n > colWidths[i] {
+				colWidths[i] = n
 			}
 		}
 	}
@@ -285,11 +287,7 @@ func formatTable(header []string, rows [][]string) string {
 			if i > 0 {
 				b.WriteString("  ")
 			}
-			display := cell
-			if len(display) > colWidths[i] {
-				display = display[:colWidths[i]-3] + "..."
-			}
-			fmt.Fprintf(&b, "%-*s", colWidths[i], display)
+			fmt.Fprintf(&b, "%-*s", colWidths[i], truncate(cell, colWidths[i]))
 		}
 		b.WriteString("\n")
 	}
