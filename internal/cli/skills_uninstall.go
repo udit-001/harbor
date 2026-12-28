@@ -146,13 +146,22 @@ func uninstallInteractive(installed []skillLocation) error {
 // each skill's manifest and deleting only the files it lists.
 // Falls back to the embedded file list when no manifest exists (pre-upgrade).
 func uninstallSkills(baseDir string) error {
+	root, err := os.OpenRoot(baseDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("open %s: %w", baseDir, err)
+	}
 	for _, skill := range skills.All {
-		skillDir := filepath.Join(baseDir, skill)
+		manifestRel := filepath.Join(skill, filepath.Base(skills.ManifestPath(skill)))
 
 		var files []string
-		if _, err := os.Stat(skills.ManifestPath(skillDir)); err != nil {
+		data, readErr := root.ReadFile(manifestRel)
+		if readErr != nil {
 			embedded, err := skillFilesMap(skill)
 			if err != nil {
+				root.Close()
 				return fmt.Errorf("read embedded %s files: %w", skill, err)
 			}
 			for p := range embedded {
@@ -160,48 +169,50 @@ func uninstallSkills(baseDir string) error {
 			}
 			sort.Strings(files)
 		} else {
-			m, err := skills.ReadManifest(skillDir)
+			m, err := skills.ParseManifest(data)
 			if err != nil {
+				root.Close()
 				return fmt.Errorf("read manifest for %s: %w", skill, err)
 			}
 			files = m.Files
 		}
 
 		for _, f := range files {
-			p, ok := skillFilePath(skillDir, f)
+			rel, ok := skillFileRel(skill, f)
 			if !ok {
 				fmt.Printf("  Warning: skipping manifest path outside skill folder: %s\n", f)
 				continue
 			}
-			if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-				fmt.Printf("  Warning: could not delete %s: %v\n", p, err)
+			if err := root.Remove(rel); err != nil && !os.IsNotExist(err) {
+				fmt.Printf("  Warning: could not delete %s: %v\n", filepath.Join(baseDir, rel), err)
 			}
-			for parent := filepath.Dir(p); parent != skillDir; parent = filepath.Dir(parent) {
-				if err := os.Remove(parent); err != nil {
+			for parent := filepath.Dir(rel); parent != "." && parent != skill; parent = filepath.Dir(parent) {
+				if err := root.Remove(parent); err != nil {
 					break
 				}
 			}
 		}
-		if err := os.Remove(skills.ManifestPath(skillDir)); err != nil && !os.IsNotExist(err) {
+		if err := root.Remove(manifestRel); err != nil && !os.IsNotExist(err) {
 			fmt.Printf("  Warning: could not delete manifest: %v\n", err)
 		}
-		os.Remove(skillDir)
+		root.Remove(skill)
 	}
+	root.Close()
 	os.Remove(baseDir)
 	return nil
 }
 
-// skillFilePath returns the path of a manifest entry only when it names a file
-// strictly inside skillDir. Absolute paths, paths that clean to skillDir itself,
-// and paths that escape through ".." are rejected.
-func skillFilePath(skillDir, entry string) (string, bool) {
+// skillFileRel returns a manifest entry as a path relative to baseDir only
+// when it names a file strictly inside <baseDir>/<skill>. Absolute paths,
+// paths that clean to the skill folder itself, and paths that escape through
+// ".." are rejected.
+func skillFileRel(skill, entry string) (string, bool) {
 	if entry == "" || filepath.IsAbs(entry) || filepath.VolumeName(entry) != "" {
 		return "", false
 	}
-	p := filepath.Join(skillDir, entry)
-	rel, err := filepath.Rel(skillDir, p)
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	rel := filepath.Clean(entry)
+	if rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", false
 	}
-	return p, true
+	return filepath.Join(skill, rel), true
 }
