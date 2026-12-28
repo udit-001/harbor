@@ -63,9 +63,9 @@ func ArtifactFormat(source, override string) string {
 // repair pass, so a fix to extraction reaches the library that already exists.
 const IndexRev = 2
 
-// NoTextError reports that a text-bearing format's extraction yielded no index
-// text from non-empty bytes. ArtifactBodyText refuses those bytes so a page
-// cannot be written with an empty body.
+// NoTextError reports that a format different from the bytes' established
+// format extracted no index text from non-empty bytes. ArtifactBodyText refuses
+// the change so a page cannot be written with an empty body.
 type NoTextError struct {
 	Format string
 	Bytes  int
@@ -78,11 +78,14 @@ func (e *NoTextError) Error() string {
 // ArtifactBodyText extracts the text a page contributes to the index, using the
 // resolved artifact format. This is the only function that shapes page text:
 // one path per format, every path through Sanitize, so the index cannot be
-// fed a different shape than the one tested here. It returns *NoTextError when
-// a text-bearing format yields no text from non-empty bytes; an image is the
-// wordless format and returns empty text. PDF extraction uses the source path
-// for its parser and optional fallback.
-func ArtifactBodyText(source, format string, data []byte) (string, error) {
+// fed a different shape than the one tested here. baseFormat is the format the
+// bytes already belong to: the format Harbor infers from the source, or the
+// page's current format when only the format changes. A format that differs
+// from baseFormat returns *NoTextError when extraction yields no text from
+// non-empty bytes; a matching format may have an empty body. An image has no
+// text path. PDF extraction uses the source path for its parser and optional
+// fallback.
+func ArtifactBodyText(source, format, baseFormat string, data []byte) (string, error) {
 	var text string
 	switch format {
 	case ArtifactHTML, ArtifactSVG:
@@ -93,13 +96,11 @@ func ArtifactBodyText(source, format string, data []byte) (string, error) {
 		text = faithfulMarkdownText(data)
 	case ArtifactExcalidraw:
 		text = excalidrawText(data)
-	case ArtifactImage:
-		return "", nil
 	case ArtifactPDF:
 		text, _, _, _ = extractPDF(source)
 	}
 	text = strings.TrimSpace(Sanitize(text))
-	if text == "" && len(data) > 0 {
+	if text == "" && len(data) > 0 && format != baseFormat {
 		return "", &NoTextError{Format: format, Bytes: len(data)}
 	}
 	return text, nil

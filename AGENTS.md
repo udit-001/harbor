@@ -61,9 +61,10 @@ agent builds — HTML pages, markdown, PDFs, SVGs, images, excalidraw drawings.
   re-derives a file kind from its extension. `ArtifactBodyText` is also the **only**
   producer of a page's index text: one case per format, one exit through
   `Sanitize`, and `IndexRev` bumped whenever its output changes. It refuses
-  (`*NoTextError`) a text-bearing format whose extraction yields no text from
-  non-empty bytes, so a wrong `--format` cannot write an empty page; `image` is
-  the wordless format. `urls` owns the
+  (`*NoTextError`) a format that differs from the bytes' established format (the
+  inferred format, or the page's current format) and yields no text from
+  non-empty bytes, so a wrong `--format` cannot write an empty page; a matching
+  format may have an empty body. `urls` owns the
   **URL policy** — `DashboardPath` for navigate events, `LinkHref` for markdown
   links, one scheme allowlist behind both, so a `javascript:` destination never
   reaches a browser. `folders` owns the **folder identity** — route folder

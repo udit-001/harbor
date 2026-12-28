@@ -502,6 +502,58 @@ func TestCreateWordlessImageStillImports(t *testing.T) {
 	}
 }
 
+func TestCreateAndUpdateAllowInferredFormatWithNoText(t *testing.T) {
+	w, store, _ := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	htmlNoText := []byte(`<html><body><canvas></canvas><script>draw()</script></body></html>`)
+	page, err := w.Create(Create{
+		Workspace: ws, Title: "canvas", Source: "/src/canvas.html",
+		Format: "html", Data: htmlNoText,
+	})
+	if err != nil {
+		t.Fatalf("inferred html create: %v", err)
+	}
+	if page.BodyText != "" {
+		t.Fatalf("canvas body text = %q, want empty", page.BodyText)
+	}
+
+	svg := "svg"
+	updated, err := w.Update(Update{
+		Slug: page.Slug, Format: &svg,
+		Content: &Content{Source: "/src/shape.svg", Data: []byte(`<svg><rect width="10" height="10"/></svg>`)},
+	})
+	if err != nil {
+		t.Fatalf("inferred svg update: %v", err)
+	}
+	if updated.Format != svg || updated.BodyText != "" {
+		t.Fatalf("updated page = %+v, want svg with empty body", updated)
+	}
+}
+
+func TestUpdateRefusesReclassifyImageIntoPdf(t *testing.T) {
+	w, store, _ := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	if _, err := w.Create(Create{
+		Workspace: ws, Title: "diagram", Source: "/src/diagram.png",
+		Format: "image", Data: []byte("\x89PNG\r\n\x1a\nbytes"),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	pdf := "pdf"
+	_, err := w.Update(Update{Slug: "diagram", Format: &pdf})
+	var noText *extract.NoTextError
+	if !errors.As(err, &noText) {
+		t.Fatalf("reclassify error = %v, want *extract.NoTextError", err)
+	}
+	page, rerr := store.PageBySlug("diagram")
+	if rerr != nil || page.Format != "image" {
+		t.Fatalf("refused reclassify changed the page: %+v (%v)", page, rerr)
+	}
+}
+
 func TestUpdateReplacesContentAndTags(t *testing.T) {
 	w, store, dataDir := newWriter(t)
 	ws := seedWorkspace(t, store, "ws")

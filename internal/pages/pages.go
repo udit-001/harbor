@@ -137,7 +137,8 @@ func (w *Writer) Create(in Create) (db.Page, error) {
 
 	// Extraction reads the caller's bytes, so it runs before staging: a file
 	// harbor cannot read never reaches the store.
-	bodyText, err := extract.ArtifactBodyText(in.Source, in.Format, in.Data)
+	inferred := extract.ArtifactFormat(in.Source, "")
+	bodyText, err := extract.ArtifactBodyText(in.Source, in.Format, inferred, in.Data)
 	if err != nil {
 		return db.Page{}, err
 	}
@@ -185,9 +186,11 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 	if in.Content != nil || formatChanged {
 		var data []byte
 		var source string
+		baseFormat := current.Format
 		if in.Content != nil {
 			data = in.Content.Data
 			source = in.Content.Source
+			baseFormat = extract.ArtifactFormat(source, "")
 		} else {
 			source = artifacts.Path(w.dataDir, ws.Name, current.Slug, current.Format)
 			data, err = os.ReadFile(source)
@@ -195,7 +198,7 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 				return db.Page{}, fmt.Errorf("read stored page: %w", err)
 			}
 		}
-		bt, err := extract.ArtifactBodyText(source, targetFormat, data)
+		bt, err := extract.ArtifactBodyText(source, targetFormat, baseFormat, data)
 		if err != nil {
 			return db.Page{}, err
 		}
@@ -258,7 +261,7 @@ func (w *Writer) Reindex(slug string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read managed file: %w", err)
 	}
-	bodyText, err := extract.ArtifactBodyText(path, current.Format, data)
+	bodyText, err := extract.ArtifactBodyText(path, current.Format, current.Format, data)
 	if err != nil {
 		return 0, err
 	}

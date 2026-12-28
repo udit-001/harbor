@@ -306,6 +306,29 @@ func TestPageUpdateRejectsInvalidFormat(t *testing.T) {
 	}
 }
 
+func TestPageAddAllowsInferredNoTextAndRefusesOverride(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	shape := filepath.Join(t.TempDir(), "shape.svg")
+	if err := os.WriteFile(shape, []byte(`<svg><rect width="10" height="10"/></svg>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	out := runWithStore(t, []string{"page", "add", shape, "--workspace", "ws", "--title", "shape"}, store)
+	if !strings.Contains(out, "Page imported") {
+		t.Fatalf("inferred shape svg was refused:\n%s", out)
+	}
+
+	_, err := runWithStoreErr(t, []string{"page", "add", shape, "--workspace", "ws", "--title", "wrong pdf", "--format", "pdf"}, store)
+	if err == nil || !strings.Contains(err.Error(), "no text") {
+		t.Fatalf("svg bytes claimed as pdf error = %v, want no-text refusal", err)
+	}
+}
+
 func TestPageAddRefusesFormatWithNoText(t *testing.T) {
 	home := testenv.Sandbox(t)
 	store, cleanup := newTestStore(t)

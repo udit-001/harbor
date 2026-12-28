@@ -74,9 +74,10 @@ The title is display text. The slug is the library-wide handle used in URLs and
 commands. If the title's derived slug is already taken, pass --slug with a
 distinct handle instead of changing the title.
 
-A --format whose extraction yields no text from the file's bytes is refused:
-the page would import with an empty body and no searchable content. Omit
---format when the extension already names the right format.
+A --format that differs from the format Harbor infers is refused when it
+extracts no text from the file's bytes: the page would import with an empty
+body and no searchable content. Omit --format when the extension already names
+the right format.
 
 Examples:
   harbor page add dashboard.html --workspace income-tracker --description "totals chart"
@@ -243,8 +244,9 @@ Pass --file <path> to replace the page's content. The page's format is inferred
 from the file; pass --format to override inference or to change the format of
 the stored bytes without a new file. The new file is copied into the managed
 store, its body text is re-indexed, and the old managed file is removed after
-the update commits. A --format whose extraction yields no text from the bytes
-is refused, so reclassification cannot empty the page's searchable body.
+the update commits. A --format that changes the format and extracts no text
+from the bytes is refused, so reclassification cannot empty the page's
+searchable body.
 
 Examples:
   harbor page update monthly-totals --description "revised chart"

@@ -308,7 +308,7 @@ func TestPDFMalformedIsRescuedByPoppler(t *testing.T) {
 			if !strings.Contains(text, tc.want) {
 				t.Errorf("text = %q, want %q", text, tc.want)
 			}
-			body, err := ArtifactBodyText(path, ArtifactPDF, []byte(tc.body))
+			body, err := ArtifactBodyText(path, ArtifactPDF, ArtifactPDF, []byte(tc.body))
 			if err != nil {
 				t.Fatalf("ArtifactBodyText error = %v, want nil", err)
 			}

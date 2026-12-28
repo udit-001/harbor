@@ -13,7 +13,7 @@ import (
 // "pagenothing" and a search for "nothing" returned no results.
 func TestArtifactBodyTextKeepsBlockBoundaries(t *testing.T) {
 	html := []byte(`<html><body><h1>Lonely Page</h1><p>nothing else here</p></body></html>`)
-	got, err := ArtifactBodyText("page.html", ArtifactHTML, html)
+	got, err := ArtifactBodyText("page.html", ArtifactHTML, ArtifactHTML, html)
 	if err != nil {
 		t.Fatalf("artifact body text: %v", err)
 	}
@@ -46,7 +46,7 @@ func TestArtifactBodyTextSanitizesEveryFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.data)
+			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.format, tc.data)
 			if err != nil {
 				t.Fatalf("artifact body text: %v", err)
 			}
@@ -72,7 +72,7 @@ func TestArtifactBodyTextExcalidraw(t *testing.T) {
 	  "appState": {}
 	}`)
 
-	got, err := ArtifactBodyText("funnel.excalidraw", ArtifactExcalidraw, drawing)
+	got, err := ArtifactBodyText("funnel.excalidraw", ArtifactExcalidraw, ArtifactExcalidraw, drawing)
 	if err != nil {
 		t.Fatalf("artifact body text: %v", err)
 	}
@@ -88,21 +88,23 @@ func TestArtifactBodyTextExcalidraw(t *testing.T) {
 	}
 }
 
-func TestArtifactBodyTextRefusesNoTextFromNonEmptyBytes(t *testing.T) {
+func TestArtifactBodyTextRefusesFormatChangeWithNoText(t *testing.T) {
 	htmlBytes := []byte(`<!doctype html><html><body><p>not a pdf</p></body></html>`)
 	cases := []struct {
 		name   string
 		format string
+		base   string
 		data   []byte
 	}{
-		{"html bytes claimed as pdf", ArtifactPDF, htmlBytes},
-		{"script-only html", ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
-		{"unparseable excalidraw", ArtifactExcalidraw, []byte("not json")},
-		{"wrong-typed excalidraw elements", ArtifactExcalidraw, []byte(`{"elements": "nope"}`)},
+		{"html bytes claimed as pdf", ArtifactPDF, ArtifactHTML, htmlBytes},
+		{"script-only html claimed as pdf", ArtifactPDF, ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
+		{"unparseable excalidraw over html baseline", ArtifactExcalidraw, ArtifactHTML, []byte("not json")},
+		{"wrong-typed excalidraw elements", ArtifactExcalidraw, ArtifactHTML, []byte(`{"elements": "nope"}`)},
+		{"html claimed as image", ArtifactImage, ArtifactHTML, htmlBytes},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ArtifactBodyText("in.bin", tc.format, tc.data)
+			got, err := ArtifactBodyText("in.bin", tc.format, tc.base, tc.data)
 			var noText *NoTextError
 			if !errors.As(err, &noText) {
 				t.Fatalf("ArtifactBodyText = %q, %v, want *NoTextError", got, err)
@@ -117,13 +119,25 @@ func TestArtifactBodyTextRefusesNoTextFromNonEmptyBytes(t *testing.T) {
 	}
 }
 
-func TestArtifactBodyTextAllowsNoTextCases(t *testing.T) {
-	if got, err := ArtifactBodyText("empty.txt", ArtifactText, nil); err != nil || got != "" {
-		t.Errorf("empty bytes = %q, %v, want empty and nil", got, err)
+func TestArtifactBodyTextAllowsNoTextWhenFormatMatches(t *testing.T) {
+	cases := []struct {
+		name   string
+		format string
+		data   []byte
+	}{
+		{"empty bytes", ArtifactText, nil},
+		{"script-only html", ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
+		{"shape-only svg", ArtifactSVG, []byte(`<svg><rect width="10" height="10"/></svg>`)},
+		{"image", ArtifactImage, []byte("\x89PNG\r\n\x1a\nnot words")},
+		{"label-free excalidraw", ArtifactExcalidraw, []byte(`{"elements":[{"type":"rectangle"}]}`)},
 	}
-	img := []byte("\x89PNG\r\n\x1a\nnot words")
-	if got, err := ArtifactBodyText("chart.png", ArtifactImage, img); err != nil || got != "" {
-		t.Errorf("image = %q, %v, want empty and nil (a wordless format)", got, err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.format, tc.data)
+			if err != nil || got != "" {
+				t.Errorf("ArtifactBodyText = %q, %v, want empty and nil", got, err)
+			}
+		})
 	}
 }
 
