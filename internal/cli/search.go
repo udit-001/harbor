@@ -23,6 +23,9 @@ Search is broad — it indexes everything a page "was for" — so a future agent
 session can find a page by describing it. Narrow results with --workspace,
 --status, or --tag.
 
+Results rank by relevance (FTS5 BM25) by default. Override the order with
+--sort and --dir, which accept the same values as "harbor page list".
+
 Page text is derived from the stored file, and search re-derives any page whose
 text came from an older derivation before it answers, so an improved extractor
 reaches pages that already exist. --rebuild-index runs that repair on demand;
@@ -32,6 +35,8 @@ file cannot be read keeps the text it had.
 Examples:
   harbor search "income tracker dashboard"
   harbor search "chart" --workspace income-tracker --status published
+  harbor search "chart" --sort updated
+  harbor search "chart" --sort title --dir desc
   harbor search --rebuild-index
   harbor search --rebuild-index --force`,
 	Args: cobra.MaximumNArgs(1),
@@ -46,6 +51,15 @@ Examples:
 			return fmt.Errorf("a search query is required (or pass --rebuild-index to rebuild)\n  harbor search \"<query>\"")
 		}
 
+		sortFlag, _ := cmd.Flags().GetString("sort")
+		dirFlag, _ := cmd.Flags().GetString("dir")
+		if err := validatePageSortDir(sortFlag, dirFlag); err != nil {
+			return err
+		}
+		if sortFlag == "" && dirFlag != "" {
+			return fmt.Errorf("--dir requires --sort when searching (default order is relevance)")
+		}
+
 		// The index this command reads is derived text. If it was produced by an
 		// older derivation, re-derive what is behind before answering, so a
 		// search never reports missing pages that a repair would find.
@@ -55,10 +69,13 @@ Examples:
 			fmt.Fprintf(os.Stderr, "  reindexed %d page(s)\n", repair.Reindexed())
 		}
 
-		filter := db.PageFilter{Query: args[0]}
+		filter := db.PageFilter{Query: args[0], Sort: db.PageSortRelevance}
 		filter.Status, _ = cmd.Flags().GetString("status")
 		filter.WorkspaceSlug, _ = cmd.Flags().GetString("workspace")
 		filter.TagName, _ = cmd.Flags().GetString("tag")
+		if sortFlag != "" {
+			filter.Sort, filter.Dir = db.NormalizePageSort(sortFlag, dirFlag)
+		}
 
 		pages, err := s.ListPages(filter)
 		if err != nil {
@@ -147,4 +164,6 @@ func init() {
 	searchCmd.Flags().String("status", "", "Filter by status: draft, published, archived")
 	searchCmd.Flags().String("workspace", "", "Filter by workspace name")
 	searchCmd.Flags().String("tag", "", "Filter by tag name")
+	searchCmd.Flags().String("sort", "", "Override relevance ranking with: "+pageSortChoices())
+	searchCmd.Flags().String("dir", "", "Sort direction with --sort: "+db.PageSortAsc+", "+db.PageSortDesc+" (default: "+pageSortDirDefault()+")")
 }

@@ -388,6 +388,10 @@ func validatePageListFlags(format, sortKey, dir string) error {
 	if format != "" && !extract.ValidArtifactFormat(format) {
 		return fmt.Errorf("invalid --format %q\n  Valid: %s", format, formatChoices())
 	}
+	return validatePageSortDir(sortKey, dir)
+}
+
+func validatePageSortDir(sortKey, dir string) error {
 	if sortKey != "" {
 		ok := false
 		for _, o := range db.PageSortOptions {

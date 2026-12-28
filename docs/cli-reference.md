@@ -92,12 +92,13 @@ harbor tag delete finance                           # Detach the tag from all pa
 
 ## Search and index maintenance
 
-Full-text search covers page metadata, extracted body text, and tags. Filtering by workspace, status, or tag narrows the results.
+Full-text search covers page metadata, extracted body text, and tags. Results rank by relevance (FTS5 BM25) by default. Narrow with workspace, status, or tag; override the order with `--sort` and `--dir` (same values as `page list`).
 
 ```bash
 harbor search "quarterly totals"
 harbor search "chart" --workspace finance --status published
 harbor search "chart" --tag finance
+harbor search "chart" --sort updated                 # Newest-updated first
 harbor search --rebuild-index                        # Re-derive text for pages that are behind
 harbor search --rebuild-index --force                # Re-derive text for the whole library
 ```

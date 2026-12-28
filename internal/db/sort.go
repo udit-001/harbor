@@ -10,6 +10,10 @@ const (
 	PageSortTitle    = "title"
 	PageSortFeedback = "feedback"
 
+	// PageSortRelevance is the search default: FTS5 bm25 ranking over the
+	// filter's query. It is not a dashboard sort option.
+	PageSortRelevance = "relevance"
+
 	PageSortAsc  = "asc"
 	PageSortDesc = "desc"
 )
@@ -63,7 +67,15 @@ const pageOpenCommentsExpr = "(SELECT COUNT(*) FROM comments c WHERE c.page_id =
 // be aliased as p. Ties fall through to the stable slug so two pages with the
 // same key never swap on reload. Open-comments ties fall back to most recently
 // updated, matching how the dashboard explains a feedback sort.
-func pageOrder(filter PageFilter) string {
+func pageOrder(filter PageFilter) (string, []any) {
+	if filter.Sort == PageSortRelevance {
+		if tokens := searchTokens(filter.Query); len(tokens) > 0 {
+			rank := "(SELECT bm25(pages_fts) FROM pages_fts" +
+				" WHERE pages_fts MATCH ? AND pages_fts.rowid = p.id)"
+			return rank + " ASC NULLS LAST, p.updated_at DESC, p.slug ASC",
+				[]any{ftsMatch(tokens)}
+		}
+	}
 	sort, dir := NormalizePageSort(filter.Sort, filter.Dir)
 	d := "DESC"
 	if dir == PageSortAsc {
@@ -71,12 +83,12 @@ func pageOrder(filter PageFilter) string {
 	}
 	switch sort {
 	case PageSortCreated:
-		return "p.created_at " + d + ", p.slug ASC"
+		return "p.created_at " + d + ", p.slug ASC", nil
 	case PageSortTitle:
-		return "p.title COLLATE NOCASE " + d + ", p.slug ASC"
+		return "p.title COLLATE NOCASE " + d + ", p.slug ASC", nil
 	case PageSortFeedback:
-		return pageOpenCommentsExpr + " " + d + ", p.updated_at DESC, p.slug ASC"
+		return pageOpenCommentsExpr + " " + d + ", p.updated_at DESC, p.slug ASC", nil
 	default:
-		return "p.updated_at " + d + ", p.slug ASC"
+		return "p.updated_at " + d + ", p.slug ASC", nil
 	}
 }

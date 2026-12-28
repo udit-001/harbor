@@ -457,6 +457,44 @@ func TestPageAddSlugClashIsReportedAndChangesNothing(t *testing.T) {
 	}
 }
 
+func TestSearchCommandRanksByRelevanceAndSortOverrides(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatalf("seed workspace: %v", err)
+	}
+	bestSrc := writeBodyFile(t, "<html><body><p>quarterly revenue hero quarterly revenue hero</p></body></html>")
+	_ = runWithStore(t, []string{"page", "add", bestSrc, "--workspace", "ws", "--title", "Quarterly Revenue Hero"}, store)
+	time.Sleep(10 * time.Millisecond)
+	worseSrc := writeBodyFile(t, "<html><body><p>quarterly revenue hero</p></body></html>")
+	_ = runWithStore(t, []string{"page", "add", worseSrc, "--workspace", "ws", "--title", "Old Notes"}, store)
+
+	searchSlugs := func(extra ...string) []string {
+		args := append([]string{"search", "quarterly revenue hero", "--json"}, extra...)
+		out := runWithStore(t, args, store)
+		var rows []map[string]any
+		if err := json.Unmarshal([]byte(out), &rows); err != nil {
+			t.Fatalf("search --json parse: %v\n%s", err, out)
+		}
+		return listSlugs(rows)
+	}
+
+	if got, want := strings.Join(searchSlugs(), ","), "quarterly-revenue-hero,old-notes"; got != want {
+		t.Errorf("default search order = %q, want relevance order %q", got, want)
+	}
+	if got, want := strings.Join(searchSlugs("--sort", "updated"), ","), "old-notes,quarterly-revenue-hero"; got != want {
+		t.Errorf("--sort updated order = %q, want %q", got, want)
+	}
+	if _, err := runWithStoreErr(t, []string{"search", "hero", "--sort", "bogus"}, store); err == nil {
+		t.Error("expected invalid --sort to error")
+	}
+	if _, err := runWithStoreErr(t, []string{"search", "hero", "--dir", "asc"}, store); err == nil {
+		t.Error("expected --dir without --sort to error")
+	}
+}
+
 // A search for nothing is a mistake, not a request for the whole library.
 func TestSearchCommandRejectsAQueryWithNoWords(t *testing.T) {
 	testenv.Sandbox(t)

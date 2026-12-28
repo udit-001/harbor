@@ -1,6 +1,9 @@
 package db
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // seedSearchPage creates one page in the workspace with the given body text.
 func seedSearchPage(t *testing.T, s *Store, wsID int64, title, body string) Page {
@@ -138,6 +141,41 @@ func TestSearchTreatsLikeWildcardsLiterally(t *testing.T) {
 	}
 	if !hasSlug(pages, "unrelated-page") {
 		t.Errorf("search on tag description missed the tagged page")
+	}
+}
+
+func TestSearchRelevanceRanksBestMatchFirst(t *testing.T) {
+	s := newTestStore(t)
+	ws := seedWorkspace(t, s, "ranking")
+	wsID := ws.Workspace().ID
+
+	best := seedSearchPage(t, s, wsID, "Budget Chart", "budget chart details")
+	worse := seedSearchPage(t, s, wsID, "Old Notes", "budget chart archive")
+	setPageTimes(t, s, best.Slug, "2026-01-01 10:00:00.000", "2026-01-01 10:00:00.000")
+	setPageTimes(t, s, worse.Slug, "2026-02-01 10:00:00.000", "2026-02-01 10:00:00.000")
+
+	relevance := PageFilter{Query: "budget chart", Sort: PageSortRelevance}
+	pages, err := s.ListPages(relevance)
+	if err != nil {
+		t.Fatalf("ListPages relevance: %v", err)
+	}
+	if got, want := pageSlugs(pages), []string{best.Slug, worse.Slug}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ListPages relevance order = %v, want %v", got, want)
+	}
+	rows, err := s.ListPageRows(relevance)
+	if err != nil {
+		t.Fatalf("ListPageRows relevance: %v", err)
+	}
+	if got, want := rowSlugs(rows), []string{best.Slug, worse.Slug}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ListPageRows relevance order = %v, want %v", got, want)
+	}
+
+	pages, err = s.ListPages(PageFilter{Query: "budget chart", Sort: PageSortUpdated})
+	if err != nil {
+		t.Fatalf("ListPages updated: %v", err)
+	}
+	if got, want := pageSlugs(pages), []string{worse.Slug, best.Slug}; !reflect.DeepEqual(got, want) {
+		t.Errorf("ListPages updated override order = %v, want %v", got, want)
 	}
 }
 

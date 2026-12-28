@@ -168,7 +168,8 @@ func (s *Store) PageBySlug(slug string) (Page, error) {
 // (default: newest-updated first).
 func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 	where, args := pageWhere(filter)
-	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY "+pageOrder(filter), args...)
+	order, orderArgs := pageOrder(filter)
+	rows, err := s.db.Query("SELECT "+pageColumns+" FROM pages p WHERE "+where+" ORDER BY "+order, append(args, orderArgs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -189,6 +190,7 @@ func (s *Store) ListPages(filter PageFilter) ([]Page, error) {
 // newest-updated first).
 func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	where, filterArgs := pageWhere(filter)
+	order, orderArgs := pageOrder(filter)
 
 	query := `SELECT p.slug, p.title, p.description, p.status, COALESCE(p.format, 'html'), p.created_at, p.updated_at,
 		COALESCE(w.name, ''),
@@ -197,9 +199,10 @@ func (s *Store) ListPageRows(filter PageFilter) ([]PageListRow, error) {
 	FROM pages p
 	LEFT JOIN workspaces w ON w.id = p.workspace_id
 	WHERE ` + where + `
-	ORDER BY ` + pageOrder(filter)
+	ORDER BY ` + order
 
 	args := append([]any{CommentStatusOpen}, filterArgs...)
+	args = append(args, orderArgs...)
 	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
