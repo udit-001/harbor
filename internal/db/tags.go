@@ -63,7 +63,7 @@ func (s *Store) ListTags() ([]Tag, error) {
 func (s *Store) UpdateTag(name string, newName, description *string) (Tag, error) {
 	current, err := s.TagByName(name)
 	if err != nil {
-		return Tag{}, fmt.Errorf("tag %q not found: %w", name, err)
+		return Tag{}, notFoundf(err, "tag %q not found", name)
 	}
 
 	sets := make([]string, 0, 3)

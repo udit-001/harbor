@@ -194,7 +194,7 @@ Examples:
 		slug := args[0]
 		page, err := s.PageBySlug(slug)
 		if err != nil {
-			return formatError("page not found", err)
+			return err
 		}
 		tags, err := s.TagsForPage(slug)
 		if err != nil {
@@ -238,7 +238,7 @@ Examples:
 
 		page, err := s.PageBySlug(slug)
 		if err != nil {
-			return formatError("page not found", err)
+			return err
 		}
 
 		var title, description, context, status *string
@@ -341,7 +341,7 @@ Examples:
 
 		page, err := s.PageBySlug(slug)
 		if err != nil {
-			return formatError("page not found", err)
+			return err
 		}
 		ws, err := s.GetWorkspace(page.WorkspaceID)
 		if err != nil {

@@ -1,7 +1,6 @@
 package db
 
 import (
-	"database/sql"
 	"errors"
 	"fmt"
 	"sort"
@@ -121,7 +120,7 @@ func (s *Store) CreatePage(workspaceID int64, title, description, context, statu
 	switch {
 	case gerr == nil:
 		return Page{}, &SlugTakenError{Slug: slug, Page: existing}
-	case !errors.Is(gerr, sql.ErrNoRows):
+	case !errors.Is(gerr, ErrNotFound):
 		return Page{}, gerr
 	}
 
@@ -158,7 +157,7 @@ func (s *Store) PageBySlug(slug string) (Page, error) {
 	row := s.db.QueryRow("SELECT "+pageColumns+" FROM pages WHERE slug = ?", slug)
 	p, err := scanPage(row)
 	if err != nil {
-		return Page{}, fmt.Errorf("page %q not found: %w", slug, err)
+		return Page{}, notFoundf(err, "page %q not found", slug)
 	}
 	return p, nil
 }

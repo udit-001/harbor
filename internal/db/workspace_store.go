@@ -1,7 +1,5 @@
 package db
 
-import "fmt"
-
 // WorkspaceStore is a scoped view over the database bound to a single workspace.
 // Created via Store.Workspace(name) — the workspace is resolved once at the
 // seam, so callers never thread workspaceID through every call.
@@ -33,7 +31,7 @@ func (w *WorkspaceStore) UpdateTopic(topic string) error {
 func (s *Store) Workspace(name string) (*WorkspaceStore, error) {
 	ws, err := s.GetWorkspaceByName(name)
 	if err != nil {
-		return nil, fmt.Errorf("workspace %q not found: %w", name, err)
+		return nil, notFoundf(err, "workspace %q not found", name)
 	}
 	return &WorkspaceStore{store: s, ws: ws}, nil
 }
@@ -43,7 +41,7 @@ func (s *Store) Workspace(name string) (*WorkspaceStore, error) {
 func (s *Store) WorkspaceByID(id int64) (*WorkspaceStore, error) {
 	ws, err := s.GetWorkspace(id)
 	if err != nil {
-		return nil, fmt.Errorf("workspace %d not found: %w", id, err)
+		return nil, notFoundf(err, "workspace %d not found", id)
 	}
 	return &WorkspaceStore{store: s, ws: ws}, nil
 }

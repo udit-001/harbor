@@ -281,7 +281,7 @@ func (s *Store) CommentByID(id int64) (CommentView, error) {
 	)
 	v, err := scanCommentView(row)
 	if err != nil {
-		return CommentView{}, fmt.Errorf("comment %d not found: %w", id, err)
+		return CommentView{}, notFoundf(err, "comment %d not found", id)
 	}
 	return v, nil
 }
@@ -397,7 +397,7 @@ func (s *Store) ChangeByID(id int64) (Change, error) {
 	row := s.db.QueryRow("SELECT "+changeColumns+" FROM changes WHERE id = ?", id)
 	ch, err := scanChange(row)
 	if err != nil {
-		return Change{}, fmt.Errorf("change %d not found: %w", id, err)
+		return Change{}, notFoundf(err, "change %d not found", id)
 	}
 	return ch, nil
 }

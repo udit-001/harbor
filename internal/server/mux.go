@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -624,7 +623,7 @@ func handleArtifactFile(store *db.Store, dataDir string, attachment bool) http.H
 			ws, err = store.GetWorkspace(page.WorkspaceID)
 		}
 		if err != nil {
-			if attachment && !errors.Is(err, sql.ErrNoRows) {
+			if attachment && !errors.Is(err, db.ErrNotFound) {
 				http.Error(w, "Could not look up the artifact in Harbor. Try again.", http.StatusInternalServerError)
 			} else {
 				writeRawNotFound(w)
