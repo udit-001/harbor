@@ -182,18 +182,18 @@ func uninstallSkills(baseDir string) error {
 				fmt.Printf("  Warning: skipping manifest path outside skill folder: %s\n", f)
 				continue
 			}
-			if skillPathHasLink(root, rel) {
+			if link := skillPathLink(root, rel); link != "" {
 				fmt.Printf("  Warning: skipping manifest path through link: %s\n", f)
+				if err := root.Remove(link); err != nil && !os.IsNotExist(err) {
+					errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Join(baseDir, link), err))
+				}
+				removeEmptyParents(root, filepath.Dir(link), skill)
 				continue
 			}
 			if err := root.Remove(rel); err != nil && !os.IsNotExist(err) {
 				errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Join(baseDir, rel), err))
 			}
-			for parent := filepath.Dir(rel); parent != "." && parent != skill; parent = filepath.Dir(parent) {
-				if err := root.Remove(parent); err != nil {
-					break
-				}
-			}
+			removeEmptyParents(root, filepath.Dir(rel), skill)
 		}
 		if err := root.Remove(manifestRel); err != nil && !os.IsNotExist(err) {
 			errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Join(baseDir, manifestRel), err))
@@ -205,23 +205,33 @@ func uninstallSkills(baseDir string) error {
 	return errors.Join(errs...)
 }
 
-// skillPathHasLink reports whether any component of rel is a link. A link
-// is anything that is neither a regular file nor a directory, covering
-// symlinks, Windows junctions (reported as mode irregular), and device or
-// socket nodes.
-func skillPathHasLink(root *os.Root, rel string) bool {
+// skillPathLink returns the first link component of rel, or "" when every
+// existing component is a regular file or directory. A link is anything that
+// is neither a regular file nor a directory, covering symlinks, Windows
+// junctions (reported as mode irregular), and device or socket nodes.
+func skillPathLink(root *os.Root, rel string) string {
 	parts := strings.Split(rel, string(filepath.Separator))
 	for i := range parts {
-		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
+		p := filepath.Join(parts[:i+1]...)
+		info, err := root.Lstat(p)
 		if err != nil {
-			return false
+			return ""
 		}
 		mode := info.Mode()
 		if !mode.IsRegular() && !mode.IsDir() {
-			return true
+			return p
 		}
 	}
-	return false
+	return ""
+}
+
+func removeEmptyParents(root *os.Root, dir, skill string) {
+	for dir != "." && dir != skill {
+		if err := root.Remove(dir); err != nil {
+			return
+		}
+		dir = filepath.Dir(dir)
+	}
 }
 
 // skillFileRel returns a manifest entry as a path relative to baseDir only

@@ -98,6 +98,12 @@ func TestUninstallSkillsDoesNotDeleteThroughDirLink(t *testing.T) {
 	if _, err := os.Stat(inside); !os.IsNotExist(err) {
 		t.Fatalf("file inside skill dir still exists: %v", err)
 	}
+	if _, err := os.Lstat(linkDir); !os.IsNotExist(err) {
+		t.Fatalf("link dir still exists: %v", err)
+	}
+	if _, err := os.Stat(skillDir); !os.IsNotExist(err) {
+		t.Fatalf("skill dir still exists: %v", err)
+	}
 }
 
 func installSkillForUninstallTest(t *testing.T, cwd string) string {
