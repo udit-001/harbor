@@ -280,14 +280,18 @@ func handleSearch(store *db.Store) http.HandlerFunc {
 
 func truncateSnippet(s string, maxLen int) string {
 	trimmed := strings.TrimSpace(s)
-	if len(trimmed) <= maxLen {
+	runes := []rune(trimmed)
+	if len(runes) <= maxLen {
 		return trimmed
 	}
-	cut := strings.LastIndex(trimmed[:maxLen], " ")
-	if cut < 1 {
-		cut = maxLen
+	cut := maxLen
+	for i := maxLen - 1; i >= 1; i-- {
+		if runes[i] == ' ' {
+			cut = i
+			break
+		}
 	}
-	return strings.TrimSpace(trimmed[:cut]) + "..."
+	return strings.TrimSpace(string(runes[:cut])) + "..."
 }
 
 // ── Pages ──

@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/udit-001/harbor/internal/render"
 )
@@ -101,5 +102,35 @@ func TestPagesAPIAnswersSearchBoxFromTheIndex(t *testing.T) {
 	// Punctuation reaches here from a search box: it must be a plain query.
 	if rec := env.get(t, "/api/pages?q="+url.QueryEscape("c++")); rec.Code != http.StatusOK {
 		t.Fatalf("GET /api/pages?q=c++ = %d", rec.Code)
+	}
+}
+
+func TestSearchSnippetKeepsCharactersWhole(t *testing.T) {
+	env := newTestEnv(t)
+	wsID := env.workspaceID(t)
+	desc := strings.Repeat("漢", 250)
+	if _, err := env.createPage(wsID, "CJK Page", desc, "", "", "html", "", "needle body", nil); err != nil {
+		t.Fatalf("seed page: %v", err)
+	}
+
+	rec := env.get(t, "/api/search?q=needle")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/search?q=needle = %d (%s)", rec.Code, rec.Body.String())
+	}
+	var results []struct {
+		Title   string `json:"title"`
+		Snippet string `json:"snippet"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &results); err != nil {
+		t.Fatalf("decode results: %v", err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("results = %d, want 1", len(results))
+	}
+	if !utf8.ValidString(results[0].Snippet) {
+		t.Fatalf("snippet is not valid UTF-8: %q", results[0].Snippet)
+	}
+	if want := strings.Repeat("漢", 200) + "..."; results[0].Snippet != want {
+		t.Fatalf("snippet = %q, want %q", results[0].Snippet, want)
 	}
 }
