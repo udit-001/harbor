@@ -274,16 +274,6 @@ func ensureFolder(path string) (created bool, err error) {
 	return true, nil
 }
 
-func makeDirs(path string) error {
-	layout := db.NewLayout(path)
-	for _, sub := range layout.Subdirs() {
-		if err := os.MkdirAll(filepath.Join(layout.Root, sub), 0o755); err != nil {
-			return fmt.Errorf("create %s directory: %w", sub, err)
-		}
-	}
-	return nil
-}
-
 // rollback removes a folder this create made. It never touches a folder that
 // was already there.
 func rollback(path string, created bool) {
