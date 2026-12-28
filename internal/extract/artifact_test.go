@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"errors"
 	"strings"
 	"testing"
 )
@@ -12,7 +13,10 @@ import (
 // "pagenothing" and a search for "nothing" returned no results.
 func TestArtifactBodyTextKeepsBlockBoundaries(t *testing.T) {
 	html := []byte(`<html><body><h1>Lonely Page</h1><p>nothing else here</p></body></html>`)
-	got := ArtifactBodyText("page.html", ArtifactHTML, html)
+	got, err := ArtifactBodyText("page.html", ArtifactHTML, html)
+	if err != nil {
+		t.Fatalf("artifact body text: %v", err)
+	}
 
 	if strings.Contains(got, "Pagenothing") || strings.Contains(got, "Pagenothingelse") {
 		t.Fatalf("block elements were glued into one token: %q", got)
@@ -42,7 +46,10 @@ func TestArtifactBodyTextSanitizesEveryFormat(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := ArtifactBodyText("in."+tc.format, tc.format, tc.data)
+			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.data)
+			if err != nil {
+				t.Fatalf("artifact body text: %v", err)
+			}
 			if strings.ContainsRune(got, '\u202E') {
 				t.Errorf("bidi override survived extraction: %q", got)
 			}
@@ -65,7 +72,10 @@ func TestArtifactBodyTextExcalidraw(t *testing.T) {
 	  "appState": {}
 	}`)
 
-	got := ArtifactBodyText("funnel.excalidraw", ArtifactExcalidraw, drawing)
+	got, err := ArtifactBodyText("funnel.excalidraw", ArtifactExcalidraw, drawing)
+	if err != nil {
+		t.Fatalf("artifact body text: %v", err)
+	}
 	for _, want := range []string{"quarterly funnel sketch", "drop-off at pricing"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("excalidraw body %q is missing %q", got, want)
@@ -78,13 +88,42 @@ func TestArtifactBodyTextExcalidraw(t *testing.T) {
 	}
 }
 
-// TestArtifactBodyTextUnreadableExcalidrawIsEmpty pins the no-text contract: an
-// unparseable drawing contributes nothing instead of failing the import.
-func TestArtifactBodyTextUnreadableExcalidrawIsEmpty(t *testing.T) {
-	for _, data := range [][]byte{nil, []byte("not json"), []byte(`{"elements": "nope"}`)} {
-		if got := ArtifactBodyText("x.excalidraw", ArtifactExcalidraw, data); got != "" {
-			t.Errorf("unreadable drawing produced body text %q, want empty", got)
-		}
+func TestArtifactBodyTextRefusesNoTextFromNonEmptyBytes(t *testing.T) {
+	htmlBytes := []byte(`<!doctype html><html><body><p>not a pdf</p></body></html>`)
+	cases := []struct {
+		name   string
+		format string
+		data   []byte
+	}{
+		{"html bytes claimed as pdf", ArtifactPDF, htmlBytes},
+		{"script-only html", ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
+		{"unparseable excalidraw", ArtifactExcalidraw, []byte("not json")},
+		{"wrong-typed excalidraw elements", ArtifactExcalidraw, []byte(`{"elements": "nope"}`)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ArtifactBodyText("in.bin", tc.format, tc.data)
+			var noText *NoTextError
+			if !errors.As(err, &noText) {
+				t.Fatalf("ArtifactBodyText = %q, %v, want *NoTextError", got, err)
+			}
+			if noText.Format != tc.format || noText.Bytes != len(tc.data) {
+				t.Errorf("NoTextError = %+v, want format %q and %d bytes", noText, tc.format, len(tc.data))
+			}
+			if got != "" {
+				t.Errorf("body text = %q, want empty alongside the refusal", got)
+			}
+		})
+	}
+}
+
+func TestArtifactBodyTextAllowsNoTextCases(t *testing.T) {
+	if got, err := ArtifactBodyText("empty.txt", ArtifactText, nil); err != nil || got != "" {
+		t.Errorf("empty bytes = %q, %v, want empty and nil", got, err)
+	}
+	img := []byte("\x89PNG\r\n\x1a\nnot words")
+	if got, err := ArtifactBodyText("chart.png", ArtifactImage, img); err != nil || got != "" {
+		t.Errorf("image = %q, %v, want empty and nil (a wordless format)", got, err)
 	}
 }
 

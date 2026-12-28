@@ -1,6 +1,7 @@
 package extract
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 )
@@ -62,13 +63,26 @@ func ArtifactFormat(source, override string) string {
 // repair pass, so a fix to extraction reaches the library that already exists.
 const IndexRev = 2
 
+// NoTextError reports that a text-bearing format's extraction yielded no index
+// text from non-empty bytes. ArtifactBodyText refuses those bytes so a page
+// cannot be written with an empty body.
+type NoTextError struct {
+	Format string
+	Bytes  int
+}
+
+func (e *NoTextError) Error() string {
+	return fmt.Sprintf("format %q extracted no text from %d non-empty bytes", e.Format, e.Bytes)
+}
+
 // ArtifactBodyText extracts the text a page contributes to the index, using the
 // resolved artifact format. This is the only function that shapes page text:
 // one path per format, every path through Sanitize, so the index cannot be
-// fed a different shape than the one tested here. Formats that carry no words
-// contribute nothing. PDF extraction uses the source path for its parser and
-// optional fallback.
-func ArtifactBodyText(source, format string, data []byte) string {
+// fed a different shape than the one tested here. It returns *NoTextError when
+// a text-bearing format yields no text from non-empty bytes; an image is the
+// wordless format and returns empty text. PDF extraction uses the source path
+// for its parser and optional fallback.
+func ArtifactBodyText(source, format string, data []byte) (string, error) {
 	var text string
 	switch format {
 	case ArtifactHTML, ArtifactSVG:
@@ -80,17 +94,15 @@ func ArtifactBodyText(source, format string, data []byte) string {
 	case ArtifactExcalidraw:
 		text = excalidrawText(data)
 	case ArtifactImage:
-		// Stored bytes of an image carry no words; the title and description
-		// are what a reader searches for.
-		return ""
+		return "", nil
 	case ArtifactPDF:
-		var err error
-		text, _, _, err = extractPDF(source)
-		if err != nil {
-			return ""
-		}
+		text, _, _, _ = extractPDF(source)
 	}
-	return strings.TrimSpace(Sanitize(text))
+	text = strings.TrimSpace(Sanitize(text))
+	if text == "" && len(data) > 0 {
+		return "", &NoTextError{Format: format, Bytes: len(data)}
+	}
+	return text, nil
 }
 
 // ValidArtifactFormat reports whether f is one of Harbor's artifact formats.

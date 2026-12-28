@@ -41,6 +41,11 @@ Example:
 }
 
 func pageWriteError(err error) error {
+	var noText *extract.NoTextError
+	if errors.As(err, &noText) {
+		return fmt.Errorf("%s — refusing to write a page with an empty body\n  The bytes do not match --format %s, or they carry no text under it; a page with an empty body cannot be found by search.\n  fix: pass the format the bytes are actually in (%s), or drop --format to let Harbor infer or keep the current format",
+			noText.Error(), noText.Format, formatChoices())
+	}
 	var taken *db.SlugTakenError
 	if errors.As(err, &taken) {
 		where := "already exists"
@@ -68,6 +73,10 @@ current workspace, or the only workspace.
 The title is display text. The slug is the library-wide handle used in URLs and
 commands. If the title's derived slug is already taken, pass --slug with a
 distinct handle instead of changing the title.
+
+A --format whose extraction yields no text from the file's bytes is refused:
+the page would import with an empty body and no searchable content. Omit
+--format when the extension already names the right format.
 
 Examples:
   harbor page add dashboard.html --workspace income-tracker --description "totals chart"
@@ -97,6 +106,9 @@ Examples:
 		slug, _ := cmd.Flags().GetString("slug")
 
 		formatFlag, _ := cmd.Flags().GetString("format")
+		if formatFlag != "" && !extract.ValidArtifactFormat(formatFlag) {
+			return fmt.Errorf("invalid --format %q\n  Valid: %s", formatFlag, formatChoices())
+		}
 		format := extract.ArtifactFormat(source, formatFlag)
 		if !extract.ValidArtifactFormat(format) {
 			return formatInferenceError(source)
@@ -231,7 +243,8 @@ Pass --file <path> to replace the page's content. The page's format is inferred
 from the file; pass --format to override inference or to change the format of
 the stored bytes without a new file. The new file is copied into the managed
 store, its body text is re-indexed, and the old managed file is removed after
-the update commits.
+the update commits. A --format whose extraction yields no text from the bytes
+is refused, so reclassification cannot empty the page's searchable body.
 
 Examples:
   harbor page update monthly-totals --description "revised chart"

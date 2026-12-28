@@ -11,6 +11,7 @@ import (
 
 	"github.com/udit-001/harbor/internal/artifacts"
 	"github.com/udit-001/harbor/internal/db"
+	"github.com/udit-001/harbor/internal/extract"
 	"github.com/udit-001/harbor/internal/workspaces"
 )
 
@@ -395,6 +396,109 @@ func TestUpdateFormatOnlyReclassifiesStoredBytes(t *testing.T) {
 	}
 	if _, err := os.Stat(artifacts.Path(dataDir, "ws", "notes", "markdown")); !os.IsNotExist(err) {
 		t.Fatalf("old format served file still exists: %v", err)
+	}
+}
+
+func TestCreateRefusesFormatWithNoText(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	_, err := w.Create(Create{
+		Workspace: ws, Title: "wrong format", Source: "/src/page.html",
+		Format: "pdf", Data: html("html body"),
+	})
+	var noText *extract.NoTextError
+	if !errors.As(err, &noText) {
+		t.Fatalf("create error = %v, want *extract.NoTextError", err)
+	}
+	if noText.Format != "pdf" {
+		t.Errorf("NoTextError.Format = %q, want pdf", noText.Format)
+	}
+	if _, err := store.PageBySlug("wrong-format"); err == nil {
+		t.Fatal("refused import still wrote a page row")
+	}
+	if _, err := os.Stat(artifacts.Path(dataDir, "ws", "wrong-format", "pdf")); !os.IsNotExist(err) {
+		t.Fatalf("refused import left a managed file: %v", err)
+	}
+}
+
+func TestUpdateRefusesReclassifyIntoNoText(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	if _, err := w.Create(Create{
+		Workspace: ws, Title: "notes", Source: "/src/notes.html",
+		Format: "html", Data: html("stored body"),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	pdf := "pdf"
+	_, err := w.Update(Update{Slug: "notes", Format: &pdf})
+	var noText *extract.NoTextError
+	if !errors.As(err, &noText) {
+		t.Fatalf("reclassify error = %v, want *extract.NoTextError", err)
+	}
+	page, rerr := store.PageBySlug("notes")
+	if rerr != nil {
+		t.Fatalf("read row: %v", rerr)
+	}
+	if page.Format != "html" || !strings.Contains(page.BodyText, "stored body") {
+		t.Fatalf("refused reclassify changed the page: %+v", page)
+	}
+	if got := servedFile(t, dataDir, "ws", "notes", "html"); !strings.Contains(got, "stored body") {
+		t.Fatalf("refused reclassify changed the served file: %q", got)
+	}
+	if _, err := os.Stat(artifacts.Path(dataDir, "ws", "notes", "pdf")); !os.IsNotExist(err) {
+		t.Fatalf("refused reclassify left a pdf managed file: %v", err)
+	}
+}
+
+func TestUpdateRefusesContentWithNoText(t *testing.T) {
+	w, store, dataDir := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	if _, err := w.Create(Create{
+		Workspace: ws, Title: "notes", Source: "/src/notes.html",
+		Format: "html", Data: html("old body"),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	pdf := "pdf"
+	_, err := w.Update(Update{
+		Slug: "notes", Format: &pdf,
+		Content: &Content{Source: "/src/new.html", Data: html("new body")},
+	})
+	var noText *extract.NoTextError
+	if !errors.As(err, &noText) {
+		t.Fatalf("update error = %v, want *extract.NoTextError", err)
+	}
+	page, rerr := store.PageBySlug("notes")
+	if rerr != nil {
+		t.Fatalf("read row: %v", rerr)
+	}
+	if page.Format != "html" || !strings.Contains(page.BodyText, "old body") {
+		t.Fatalf("refused content update changed the page: %+v", page)
+	}
+	if got := servedFile(t, dataDir, "ws", "notes", "html"); !strings.Contains(got, "old body") {
+		t.Fatalf("refused content update replaced the served file: %q", got)
+	}
+}
+
+func TestCreateWordlessImageStillImports(t *testing.T) {
+	w, store, _ := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	page, err := w.Create(Create{
+		Workspace: ws, Title: "diagram", Source: "/src/diagram.png",
+		Format: "image", Data: []byte("\x89PNG\r\n\x1a\nbytes"),
+	})
+	if err != nil {
+		t.Fatalf("image create: %v", err)
+	}
+	if page.BodyText != "" {
+		t.Fatalf("image body text = %q, want empty", page.BodyText)
 	}
 }
 

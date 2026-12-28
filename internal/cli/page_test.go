@@ -306,6 +306,68 @@ func TestPageUpdateRejectsInvalidFormat(t *testing.T) {
 	}
 }
 
+func TestPageAddRefusesFormatWithNoText(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := writeBodyFile(t, "<html><body><p>not a pdf body</p></body></html>")
+
+	_, err := runWithStoreErr(t, []string{"page", "add", src, "--workspace", "ws", "--title", "wrong format", "--format", "pdf"}, store)
+	if err == nil {
+		t.Fatal("page add accepted html bytes as pdf")
+	}
+	for _, want := range []string{"pdf", "no text", "--format", "html, markdown, pdf, text, svg, image, excalidraw"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal error %q missing %q", err.Error(), want)
+		}
+	}
+	if _, err := store.PageBySlug("wrong-format"); err == nil {
+		t.Fatal("refused import wrote a page row")
+	}
+	if _, err := os.Stat(artifacts.Path(serverid.DataDir(), "ws", "wrong-format", "pdf")); !os.IsNotExist(err) {
+		t.Fatalf("refused import left a managed file: %v", err)
+	}
+
+	_, err = runWithStoreErr(t, []string{"page", "add", src, "--workspace", "ws", "--title", "bad flag", "--format", "zip"}, store)
+	if err == nil || !strings.Contains(err.Error(), "html, markdown, pdf, text, svg, image, excalidraw") {
+		t.Fatalf("invalid format error = %v, want the valid format list", err)
+	}
+}
+
+func TestPageUpdateFormatOnlyRefusesNoText(t *testing.T) {
+	home := testenv.Sandbox(t)
+	store, cleanup := newTestStore(t)
+	defer cleanup()
+	if _, err := createTestWorkspace(t, store, "ws", "ws", "the work", filepath.Join(home, "wsdir")); err != nil {
+		t.Fatal(err)
+	}
+	src := writeBodyFile(t, "<html><body><p>stored html body</p></body></html>")
+	runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", "report"}, store)
+
+	_, err := runWithStoreErr(t, []string{"page", "update", "report", "--format", "pdf"}, store)
+	if err == nil {
+		t.Fatal("page update reclassified html bytes as pdf")
+	}
+	for _, want := range []string{"pdf", "no text", "--format"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal error %q missing %q", err.Error(), want)
+		}
+	}
+	page, err := store.PageBySlug("report")
+	if err != nil || page.Format != "html" || !strings.Contains(page.BodyText, "stored html body") {
+		t.Fatalf("refused reclassify changed the page: %+v (%v)", page, err)
+	}
+	if _, err := os.Stat(artifacts.Path(serverid.DataDir(), "ws", "report", "html")); err != nil {
+		t.Fatalf("refused reclassify disturbed the managed file: %v", err)
+	}
+	if _, err := os.Stat(artifacts.Path(serverid.DataDir(), "ws", "report", "pdf")); !os.IsNotExist(err) {
+		t.Fatalf("refused reclassify left a pdf managed file: %v", err)
+	}
+}
+
 func TestPageAddIndexesExplicitFormat(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HARBOR_DATA_DIR", dir)
@@ -650,14 +712,15 @@ func seedPageListFixture(t *testing.T, store *db.Store) {
 		t.Fatalf("seed workspace: %v", err)
 	}
 	src := writeBodyFile(t, "<html><body>body</body></html>")
-	add := func(title, format string) {
+	pdfSrc := filepath.Join("..", "extract", "testdata", "sample.pdf")
+	add := func(source, title, format string) {
 		t.Helper()
-		runWithStore(t, []string{"page", "add", src, "--workspace", "ws", "--title", title, "--format", format}, store)
+		runWithStore(t, []string{"page", "add", source, "--workspace", "ws", "--title", title, "--format", format}, store)
 		time.Sleep(10 * time.Millisecond)
 	}
-	add("Zebra Notes", "html")
-	add("apple Notes", "markdown")
-	add("Mango Report", "pdf")
+	add(src, "Zebra Notes", "html")
+	add(src, "apple Notes", "markdown")
+	add(pdfSrc, "Mango Report", "pdf")
 	// Bump zebra's updated_at so default order differs from created order.
 	runWithStore(t, []string{"page", "update", "zebra-notes", "--description", "fresh"}, store)
 

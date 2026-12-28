@@ -137,7 +137,10 @@ func (w *Writer) Create(in Create) (db.Page, error) {
 
 	// Extraction reads the caller's bytes, so it runs before staging: a file
 	// harbor cannot read never reaches the store.
-	bodyText := extract.ArtifactBodyText(in.Source, in.Format, in.Data)
+	bodyText, err := extract.ArtifactBodyText(in.Source, in.Format, in.Data)
+	if err != nil {
+		return db.Page{}, err
+	}
 	staged, err := artifacts.Stage(w.dataDir, in.Workspace.Name, slug, in.Format, in.Data)
 	if err != nil {
 		return db.Page{}, err
@@ -192,7 +195,10 @@ func (w *Writer) Update(in Update) (db.Page, error) {
 				return db.Page{}, fmt.Errorf("read stored page: %w", err)
 			}
 		}
-		bt := extract.ArtifactBodyText(source, targetFormat, data)
+		bt, err := extract.ArtifactBodyText(source, targetFormat, data)
+		if err != nil {
+			return db.Page{}, err
+		}
 		bodyText = &bt
 		if staged, err = artifacts.Stage(w.dataDir, ws.Name, current.Slug, targetFormat, data); err != nil {
 			return db.Page{}, err
@@ -252,7 +258,10 @@ func (w *Writer) Reindex(slug string) (int, error) {
 	if err != nil {
 		return 0, fmt.Errorf("read managed file: %w", err)
 	}
-	bodyText := extract.ArtifactBodyText(path, current.Format, data)
+	bodyText, err := extract.ArtifactBodyText(path, current.Format, data)
+	if err != nil {
+		return 0, err
+	}
 	if err := w.store.ReindexPage(slug, bodyText, extract.IndexRev); err != nil {
 		return 0, err
 	}
