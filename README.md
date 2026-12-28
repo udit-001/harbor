@@ -1,10 +1,8 @@
 # Harbor
 
-Your agent builds dashboards, reports, diagrams, drawings — then they vanish
-into temp folders. Harbor gives every artifact a home: HTML pages, markdown,
-PDFs, SVGs, images, and excalidraw files import once, stay full-text
-searchable, and open in a local read-only dashboard where your comments loop
-back to the agent.
+A local library for the dashboards, reports, diagrams, and drawings your coding
+agent builds. Import HTML, Markdown, PDFs, SVGs, images, and Excalidraw files
+once, search them full-text, and open them in a dashboard on your machine.
 
 ```bash
 go install github.com/udit-001/harbor/cmd/harbor@latest
@@ -18,37 +16,49 @@ harbor page add dashboard.html \
 harbor start                           # dashboard on :9090
 ```
 
-## The model
+## Features
 
-- **Page** — one stored artifact (HTML page, markdown doc, PDF, SVG or image,
-excalidraw drawing), kept byte-for-byte with its provenance. Draft / published /
-archived.
-- **Workspace** — the body of work a page belongs to (a directory seeded with
-  `RESOURCES.md`, `NOTES.md`, and `assets/`).
-- **Tags** — cross-workspace labels.
+- **Keep.** store HTML, Markdown, plain text, PDF, SVG, image, and Excalidraw
+  files byte-for-byte in a managed library.
+- **Find.** full-text search over titles, descriptions, tags, and extracted
+  body text; narrow by workspace, status, or tag, or sort by updated or title.
+- **Read.** view each page in a container or full-screen layout, with light
+  and dark themes and a browser-installed app.
+- **Comment.** select text or an element in a page and leave anchored feedback;
+  read it back with `harbor comments list` or `harbor comments watch`.
+- **Review.** record a what-changed walkthrough with `harbor change add` and
+  replay it on the page.
+- **Organize.** group pages into workspaces bound to project folders, tag
+  across workspaces, and serve workspace assets beside each page.
+- **Wire up your agent.** `harbor skills install` adds the bundled Harbor skill
+  to Claude Code and other agent setups.
 
 ## Dashboard
 
 `harbor start` serves the dashboard locally:
 
-- **Find** — sidebar of workspaces and tags, status pills, file-type filter, sort, live full-text search
-- **Read** — container ⇄ full page view, prev/next within the current set
-- **Comment** — anchored feedback: select text or an element in an HTML page
-- **Review** — the what-changed walkthrough replays recorded `harbor change` entries
-- **Theme** — light / dark, persisted
+- **Library.** search box, workspace and tag sidebar, status filters, file-type
+  filter, and sort; filters stay in the URL.
+- **Page view.** container or full-screen mode, prev/next within the current
+  set, pop-out, and download of the stored file.
+- **Comments and walkthrough.** anchored feedback and recorded change steps
+  overlay the page in the same view.
+- **Theme.** light and dark, persisted per browser.
 
 ## Commands
 
 ```
 harbor page        # add / list / read / update / delete pages
-harbor workspace   # create / list / rename / delete workspaces
+harbor workspace   # create / list / rename / delete workspaces, bind folders
 harbor comments    # list / watch / update anchored feedback
-harbor change      # record a what-changed walkthrough entry
-harbor tag         # manage tags
+harbor change      # record and list what-changed walkthrough entries
+harbor tag         # create / update / list / delete tags
+harbor asset       # create and list workspace assets
 harbor search      # full-text search across pages
 harbor config      # read / set configuration
 harbor start|stop  # run the web dashboard
-harbor skills      # manage agent skills
+harbor nav         # point the open dashboard at a URL
+harbor skills      # install / uninstall the agent skill
 harbor upgrade     # self-update
 ```
 
@@ -56,8 +66,9 @@ Full reference: [docs/cli-reference.md](docs/cli-reference.md)
 
 ## Data
 
-All local: SQLite at `~/.harbor/harbor.db`, pages in the managed store.
-No account, nothing uploaded.
+Everything stays on your machine. SQLite at `~/.harbor/harbor.db`, stored pages
+under `~/.harbor/store/`, workspace assets in their workspace folders. No
+account and nothing uploaded.
 
 ## Contributing
 
