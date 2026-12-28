@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -200,6 +201,9 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 	detected := detectProviders()
 	if len(detected) == 0 {
 		if !nonInteractive {
+			if !p.terminal {
+				return fmt.Errorf("no terminal to answer the install prompt\n  Install without prompting: harbor skills install --all")
+			}
 			fmt.Println()
 			ok := p.yesNo(
 				"  No AI coding agent detected. Install the harbor skills anyway? [y/N] ",
@@ -240,7 +244,11 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 			selectedFamilies = avail
 		} else {
 			var cancelled bool
-			selectedFamilies, cancelled = promptFamilySelect(avail, p)
+			var err error
+			selectedFamilies, cancelled, err = promptFamilySelect(avail, p)
+			if err != nil {
+				return err
+			}
 			if cancelled {
 				return nil
 			}
@@ -249,7 +257,11 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 
 	if !nonInteractive && !project {
 		var cancelled bool
-		project, cancelled = promptInstallScope(selectedFamilies, p)
+		var err error
+		project, cancelled, err = promptInstallScope(selectedFamilies, p)
+		if err != nil {
+			return err
+		}
 		if cancelled {
 			return nil
 		}
@@ -258,7 +270,10 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 	return installFamilies(selectedFamilies, project)
 }
 
-func promptFamilySelect(avail []installFamily, p prompter) ([]installFamily, bool) {
+func promptFamilySelect(avail []installFamily, p prompter) ([]installFamily, bool, error) {
+	if !p.terminal {
+		return nil, false, fmt.Errorf("no terminal to choose an install family\n  Re-run with --all, --agents-only, or --claude-only")
+	}
 	fmt.Fprintln(p.out)
 	fmt.Fprintln(p.out, "  Install to:")
 	fmt.Fprintf(p.out, "    1. Both           — %s, %s\n", familyGlobalDir(families[0]), familyGlobalDir(families[1]))
@@ -267,26 +282,25 @@ func promptFamilySelect(avail []installFamily, p prompter) ([]installFamily, boo
 	fmt.Fprintln(p.out, "    0. Cancel")
 	fmt.Fprintln(p.out)
 
-	input, ok := p.line("  Enter number [1]: ")
-	if !ok {
-		fmt.Fprintln(p.out, "  Cancelled. Pass --all, --agents-only, or --claude-only to skip the prompt.")
-		return nil, true
-	}
+	input, _ := p.line("  Enter number [1]: ")
 
 	switch input {
 	case "0":
 		fmt.Fprintln(p.out, "  Cancelled.")
-		return nil, true
+		return nil, true, nil
 	case "2":
-		return []installFamily{families[0]}, false
+		return []installFamily{families[0]}, false, nil
 	case "3":
-		return []installFamily{families[1]}, false
+		return []installFamily{families[1]}, false, nil
 	default:
-		return avail, false
+		return avail, false, nil
 	}
 }
 
-func promptInstallScope(selectedFamilies []installFamily, p prompter) (bool, bool) {
+func promptInstallScope(selectedFamilies []installFamily, p prompter) (bool, bool, error) {
+	if !p.terminal {
+		return false, false, fmt.Errorf("no terminal to choose the install scope\n  Re-run with --all (global) or --all --project (this project)")
+	}
 	globalDirs := make([]string, len(selectedFamilies))
 	projectDirs := make([]string, len(selectedFamilies))
 	for i, f := range selectedFamilies {
@@ -300,20 +314,16 @@ func promptInstallScope(selectedFamilies []installFamily, p prompter) (bool, boo
 	fmt.Fprintln(p.out, "    0. Cancel")
 	fmt.Fprintln(p.out)
 
-	input, ok := p.line("  Enter number [1]: ")
-	if !ok {
-		fmt.Fprintln(p.out, "  Cancelled. Run in a terminal to choose, or pass --project for this project.")
-		return false, true
-	}
+	input, _ := p.line("  Enter number [1]: ")
 
 	switch input {
 	case "0":
 		fmt.Fprintln(p.out, "  Cancelled.")
-		return false, true
+		return true, true, nil
 	case "2":
-		return true, false
+		return true, false, nil
 	default:
-		return false, false
+		return false, false, nil
 	}
 }
 
@@ -333,7 +343,7 @@ func familyDir(f installFamily, project bool) string {
 }
 
 func installFamilies(selectedFamilies []installFamily, project bool) error {
-	var errors []string
+	var errs []error
 	for _, f := range families {
 		if !familyInList(f, selectedFamilies) {
 			continue
@@ -350,19 +360,16 @@ func installFamilies(selectedFamilies []installFamily, project bool) error {
 		}
 		n, err := installAllSkills(baseDir)
 		if err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", f.name, err))
+			errs = append(errs, fmt.Errorf("%s: %w", f.name, err))
 			continue
 		}
 		fmt.Printf("  ✓ %s %s to %s/ (%d files) — %s\n", action, skills.SkillName, baseDir, n, strings.Join(f.readers, ", "))
 	}
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
 	fmt.Println()
 	printNextSteps()
-	if len(errors) > 0 {
-		fmt.Println("  Errors:")
-		for _, e := range errors {
-			fmt.Printf("    • %s\n", e)
-		}
-	}
 	fmt.Println()
 	return nil
 }
@@ -380,17 +387,20 @@ func familyInList(f installFamily, list []installFamily) bool {
 // then writes a manifest for change detection. Returns total file count.
 func installAllSkills(baseDir string) (int, error) {
 	total := 0
+	var errs []error
 	for _, skill := range skills.All {
 		skillDir := filepath.Join(baseDir, skill)
 		files, err := skillFilesMap(skill)
 		if err != nil {
-			return total, fmt.Errorf("read %s skill files: %w", skill, err)
+			errs = append(errs, fmt.Errorf("read %s skill files: %w", skill, err))
+			continue
 		}
 		n, err := writeSkillFiles(files, skillDir)
-		if err != nil {
-			return total, fmt.Errorf("install %s skill: %w", skill, err)
-		}
 		total += n
+		if err != nil {
+			errs = append(errs, fmt.Errorf("install %s skill: %w", skill, err))
+			continue
+		}
 		hash := skills.ManifestHash(files)
 		relPaths := make([]string, 0, len(files))
 		for p := range files {
@@ -398,10 +408,10 @@ func installAllSkills(baseDir string) (int, error) {
 		}
 		sort.Strings(relPaths)
 		if err := skills.WriteManifest(skillDir, relPaths, hash); err != nil {
-			return total, fmt.Errorf("write manifest for %s: %w", skill, err)
+			errs = append(errs, fmt.Errorf("write manifest for %s: %w", skill, err))
 		}
 	}
-	return total, nil
+	return total, errors.Join(errs...)
 }
 
 func writeSkillFiles(files map[string][]byte, destDir string) (int, error) {
@@ -413,16 +423,21 @@ func writeSkillFiles(files map[string][]byte, destDir string) (int, error) {
 		paths = append(paths, p)
 	}
 	sort.Strings(paths)
+	written := 0
+	var errs []error
 	for _, rel := range paths {
 		out := filepath.Join(destDir, rel)
 		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
-			return 0, err
+			errs = append(errs, fmt.Errorf("create directory for %s: %w", out, err))
+			continue
 		}
 		if err := os.WriteFile(out, files[rel], 0o644); err != nil {
-			return 0, fmt.Errorf("write %s: %w", out, err)
+			errs = append(errs, fmt.Errorf("write %s: %w", out, err))
+			continue
 		}
+		written++
 	}
-	return len(files), nil
+	return written, errors.Join(errs...)
 }
 
 // --- Skill content helpers ---
@@ -514,7 +529,9 @@ func offerSkillInstall() {
 	if !defaultPrompter().yesNo(question, "Install it on purpose with: harbor skills install", true) {
 		return
 	}
-	installFamilies(avail, false)
+	if err := installFamilies(avail, false); err != nil {
+		fmt.Printf("  Warning: failed to install harbor skills: %v\n", err)
+	}
 }
 
 func offerSkillUpgrade() {

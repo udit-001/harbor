@@ -36,7 +36,9 @@ Flags:
   --claude-only  Install only to ~/.claude/skills (claude-code)
   --project      Install at project level (./.agents/skills) instead of global
 
-Run without flags for interactive mode.`,
+Run without flags for interactive mode. Without a terminal, pass --all (or
+--agents-only / --claude-only) and optionally --project; a refused prompt
+exits 1.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runSkillsInstall(cmd, args)
@@ -52,4 +54,5 @@ func init() {
 	skillsInstallCmd.Flags().Bool("all", false, "Install all detected families")
 	skillsInstallCmd.Flags().Bool("project", false, "Install at project level instead of globally")
 	skillsUninstallCmd.Flags().Bool("all", false, "Remove all discovered installs")
+	skillsUninstallCmd.Flags().Bool("force", false, "Skip confirmation prompt")
 }

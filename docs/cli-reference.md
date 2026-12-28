@@ -172,7 +172,10 @@ harbor skills install --agents-only       # Target .agents/skills only
 harbor skills install --claude-only       # Target .claude/skills only
 harbor skills uninstall                   # Choose installs to remove
 harbor skills uninstall --all             # Remove all discovered installs
+harbor skills uninstall --all --force     # Remove all without prompting
 ```
+
+**Non-interactive:** a prompt refused for lack of a terminal exits `1` and names the flags to pass. Use `skills install --all` (or `--agents-only` / `--claude-only`, plus `--project` for the project copy) and `skills uninstall --all --force`. `--force` skips only the removal confirmation; `--all` selects what to remove. Any file write or removal failure exits `1` and names the family and path.
 
 ## Build and upgrade
 

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -18,11 +19,14 @@ var skillsUninstallCmd = &cobra.Command{
 	Long: `Remove harbor skill files that were previously installed.
 
 Scans the standard install locations (global + project) for installed
-copies and offers interactive removal.
+copies and offers interactive removal. --all selects every copy; --force
+skips the removal confirmation. Without a terminal, prompts are refused
+with exit 1: pass --force (with --all) to remove non-interactively.
 
 Examples:
   harbor skills uninstall
-  harbor skills uninstall --all`,
+  harbor skills uninstall --all
+  harbor skills uninstall --all --force`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		return runSkillsUninstall(cmd, args)
@@ -31,6 +35,7 @@ Examples:
 
 func runSkillsUninstall(cmd *cobra.Command, args []string) error {
 	all, _ := cmd.Flags().GetBool("all")
+	force, _ := cmd.Flags().GetBool("force")
 
 	locs := discover()
 
@@ -49,44 +54,44 @@ func runSkillsUninstall(cmd *cobra.Command, args []string) error {
 	}
 
 	if all {
-		return uninstallAll(installed)
+		return uninstallAll(installed, force)
 	}
 
-	return uninstallInteractive(installed)
+	return uninstallInteractive(installed, force)
 }
 
-func uninstallAll(installed []skillLocation) error {
+func uninstallAll(installed []skillLocation, force bool) error {
 	fmt.Println()
 	fmt.Printf("  Found %d skill install(s):\n\n", len(installed))
 	for _, loc := range installed {
 		fmt.Printf("    %s\n", formatLocationLine(loc))
 	}
-	if !defaultPrompter().yesNo(
-		fmt.Sprintf("\n  Remove all %d? [y/N] ", len(installed)),
-		"Run in a terminal to confirm.", false) {
-		fmt.Println("  Cancelled.")
-		return nil
+	if !force {
+		p := defaultPrompter()
+		if !p.terminal {
+			return fmt.Errorf("refusing to remove %d skill install(s): no terminal to confirm on\n  Re-run with: harbor skills uninstall --all --force", len(installed))
+		}
+		if !p.yesNo(
+			fmt.Sprintf("\n  Remove all %d? [y/N] ", len(installed)),
+			"Run in a terminal to confirm.", false) {
+			fmt.Println("  Cancelled.")
+			return nil
+		}
 	}
 	fmt.Println()
-	var errors []string
+	var errs []error
 	for _, loc := range installed {
 		if err := uninstallSkills(loc.dir); err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", loc.dir, err))
+			errs = append(errs, fmt.Errorf("%s: %w", loc.dir, err))
 			continue
 		}
 		fmt.Printf("  ✓ Removed %s\n", loc.dir)
 	}
-	if len(errors) > 0 {
-		fmt.Println("  Errors:")
-		for _, e := range errors {
-			fmt.Printf("    • %s\n", e)
-		}
-	}
 	fmt.Println()
-	return nil
+	return errors.Join(errs...)
 }
 
-func uninstallInteractive(installed []skillLocation) error {
+func uninstallInteractive(installed []skillLocation, force bool) error {
 	fmt.Println()
 	fmt.Printf("  Found %d skill install(s):\n\n", len(installed))
 	for i, loc := range installed {
@@ -94,18 +99,17 @@ func uninstallInteractive(installed []skillLocation) error {
 	}
 	fmt.Println()
 	p := defaultPrompter()
-	input, ok := p.line("  Remove which? (comma-separated numbers, 'all', or 0 to cancel)\n  > ")
-	if !ok {
-		fmt.Println("  Cancelled. Run in a terminal to choose.")
-		return nil
+	if !p.terminal {
+		return fmt.Errorf("refusing to uninstall without a terminal to choose installs\n  Remove all installs with: harbor skills uninstall --all --force")
 	}
+	input, _ := p.line("  Remove which? (comma-separated numbers, 'all', or 0 to cancel)\n  > ")
 
 	if input == "" || input == "0" {
 		fmt.Println("  Cancelled.")
 		return nil
 	}
 	if input == "all" {
-		return uninstallAll(installed)
+		return uninstallAll(installed, force)
 	}
 
 	// Parse comma-separated numbers.
@@ -124,22 +128,16 @@ func uninstallInteractive(installed []skillLocation) error {
 		return nil
 	}
 	fmt.Println()
-	var errors []string
+	var errs []error
 	for _, loc := range selected {
 		if err := uninstallSkills(loc.dir); err != nil {
-			errors = append(errors, fmt.Sprintf("%s: %v", loc.dir, err))
+			errs = append(errs, fmt.Errorf("%s: %w", loc.dir, err))
 			continue
 		}
 		fmt.Printf("  ✓ Removed %s\n", loc.dir)
 	}
-	if len(errors) > 0 {
-		fmt.Println("  Errors:")
-		for _, e := range errors {
-			fmt.Printf("    • %s\n", e)
-		}
-	}
 	fmt.Println()
-	return nil
+	return errors.Join(errs...)
 }
 
 // uninstallSkills removes all installed skills under baseDir by reading
@@ -153,6 +151,7 @@ func uninstallSkills(baseDir string) error {
 		}
 		return fmt.Errorf("open %s: %w", baseDir, err)
 	}
+	var errs []error
 	for _, skill := range skills.All {
 		manifestRel := filepath.Join(skill, filepath.Base(skills.ManifestPath(skill)))
 
@@ -183,8 +182,12 @@ func uninstallSkills(baseDir string) error {
 				fmt.Printf("  Warning: skipping manifest path outside skill folder: %s\n", f)
 				continue
 			}
+			if skillPathHasSymlink(root, rel) {
+				fmt.Printf("  Warning: skipping manifest path through symlink: %s\n", f)
+				continue
+			}
 			if err := root.Remove(rel); err != nil && !os.IsNotExist(err) {
-				fmt.Printf("  Warning: could not delete %s: %v\n", filepath.Join(baseDir, rel), err)
+				errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Join(baseDir, rel), err))
 			}
 			for parent := filepath.Dir(rel); parent != "." && parent != skill; parent = filepath.Dir(parent) {
 				if err := root.Remove(parent); err != nil {
@@ -193,13 +196,27 @@ func uninstallSkills(baseDir string) error {
 			}
 		}
 		if err := root.Remove(manifestRel); err != nil && !os.IsNotExist(err) {
-			fmt.Printf("  Warning: could not delete manifest: %v\n", err)
+			errs = append(errs, fmt.Errorf("remove %s: %w", filepath.Join(baseDir, manifestRel), err))
 		}
 		root.Remove(skill)
 	}
 	root.Close()
 	os.Remove(baseDir)
-	return nil
+	return errors.Join(errs...)
+}
+
+func skillPathHasSymlink(root *os.Root, rel string) bool {
+	parts := strings.Split(rel, string(filepath.Separator))
+	for i := range parts {
+		info, err := root.Lstat(filepath.Join(parts[:i+1]...))
+		if err != nil {
+			return false
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // skillFileRel returns a manifest entry as a path relative to baseDir only
