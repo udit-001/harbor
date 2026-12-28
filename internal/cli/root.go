@@ -3,7 +3,9 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,24 +105,66 @@ current workspace, then the only workspace if there is one.`,
 	},
 }
 
+// usageError marks an invocation mistake; RunE errors stay bare for their own fix hints.
+type usageError struct{ err error }
+
+func (e usageError) Error() string { return e.err.Error() }
+func (e usageError) Unwrap() error { return e.err }
+
 func init() {
 	rootCmd.PersistentFlags().Bool("json", false, "Output as JSON")
 	rootCmd.SilenceErrors = true
 	rootCmd.SilenceUsage = true
+	rootCmd.SetFlagErrorFunc(func(_ *cobra.Command, err error) error {
+		return usageError{err}
+	})
+}
+
+// Called from execute: the command tree is complete only after every init() runs.
+func tagUsageArgs(c *cobra.Command) {
+	if c.Args != nil {
+		validate := c.Args
+		c.Args = func(cmd *cobra.Command, args []string) error {
+			if err := validate(cmd, args); err != nil {
+				return usageError{err}
+			}
+			return nil
+		}
+	}
+	for _, sub := range c.Commands() {
+		tagUsageArgs(sub)
+	}
+}
+
+func renderError(cmd *cobra.Command, err error) string {
+	msg := cmd.ErrPrefix() + " " + err.Error() + "\n"
+	var usage usageError
+	if errors.As(err, &usage) {
+		msg += "Usage: " + cmd.UseLine() + "\n"
+		msg += "Run '" + cmd.CommandPath() + " --help' for flags and examples.\n"
+	}
+	return msg
+}
+
+func execute(args []string, errOut io.Writer) int {
+	rootCmd.SetArgs(args)
+	rootCmd.SetErr(errOut)
+	tagUsageArgs(rootCmd)
+	cmd, err := rootCmd.ExecuteC()
+	if err == nil {
+		return 0
+	}
+	if jsonEnabled(cmd) {
+		printJSON(map[string]any{"error": err.Error()})
+	} else {
+		fmt.Fprint(errOut, renderError(cmd, err))
+	}
+	return 1
 }
 
 // Execute runs the root command.
 func Execute() {
-	cmd, err := rootCmd.ExecuteC()
-	if err != nil {
-		if jsonEnabled(cmd) {
-			printJSON(map[string]any{"error": err.Error()})
-		} else {
-			cmd.PrintErrln(cmd.ErrPrefix(), err.Error())
-			cmd.Println(cmd.UsageString())
-		}
-		os.Exit(1)
-	}
+	os.Exit(execute(os.Args[1:], os.Stderr))
 }
 
 func printJSON(v any) {
