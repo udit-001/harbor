@@ -5,14 +5,8 @@ import (
 	"path/filepath"
 )
 
-// writeToFile writes content to the given path, creating parent directories
-// as needed. Used by the deep create/revise methods.
-func writeToFile(path, content string) error {
-	return writeBytesToFile(path, []byte(content))
-}
-
-// writeBytesToFile writes binary data to the given path, creating parent
-// directories as needed. Used for seeded binary assets (fonts, etc.).
+// writeBytesToFile writes data to the given path, creating parent
+// directories as needed.
 func writeBytesToFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
