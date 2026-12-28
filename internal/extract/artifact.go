@@ -83,8 +83,8 @@ func (e *NoTextError) Error() string {
 // page's current format when only the format changes. A format that differs
 // from baseFormat returns *NoTextError when extraction yields no text from
 // non-empty bytes; a matching format may have an empty body. An image has no
-// text path. PDF extraction uses the source path for its parser and optional
-// fallback.
+// text path and is never refused. PDF extraction uses the source path for its
+// parser and optional fallback.
 func ArtifactBodyText(source, format, baseFormat string, data []byte) (string, error) {
 	var text string
 	switch format {
@@ -100,7 +100,7 @@ func ArtifactBodyText(source, format, baseFormat string, data []byte) (string, e
 		text, _, _, _ = extractPDF(source)
 	}
 	text = strings.TrimSpace(Sanitize(text))
-	if text == "" && len(data) > 0 && format != baseFormat {
+	if text == "" && len(data) > 0 && format != baseFormat && format != ArtifactImage {
 		return "", &NoTextError{Format: format, Bytes: len(data)}
 	}
 	return text, nil

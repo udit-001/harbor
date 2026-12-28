@@ -100,7 +100,6 @@ func TestArtifactBodyTextRefusesFormatChangeWithNoText(t *testing.T) {
 		{"script-only html claimed as pdf", ArtifactPDF, ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
 		{"unparseable excalidraw over html baseline", ArtifactExcalidraw, ArtifactHTML, []byte("not json")},
 		{"wrong-typed excalidraw elements", ArtifactExcalidraw, ArtifactHTML, []byte(`{"elements": "nope"}`)},
-		{"html claimed as image", ArtifactImage, ArtifactHTML, htmlBytes},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -119,21 +118,23 @@ func TestArtifactBodyTextRefusesFormatChangeWithNoText(t *testing.T) {
 	}
 }
 
-func TestArtifactBodyTextAllowsNoTextWhenFormatMatches(t *testing.T) {
+func TestArtifactBodyTextAllowsNoTextWhenFormatMatchesOrIsImage(t *testing.T) {
 	cases := []struct {
 		name   string
 		format string
+		base   string
 		data   []byte
 	}{
-		{"empty bytes", ArtifactText, nil},
-		{"script-only html", ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
-		{"shape-only svg", ArtifactSVG, []byte(`<svg><rect width="10" height="10"/></svg>`)},
-		{"image", ArtifactImage, []byte("\x89PNG\r\n\x1a\nnot words")},
-		{"label-free excalidraw", ArtifactExcalidraw, []byte(`{"elements":[{"type":"rectangle"}]}`)},
+		{"empty bytes", ArtifactText, ArtifactText, nil},
+		{"script-only html", ArtifactHTML, ArtifactHTML, []byte(`<html><body><script>x()</script></body></html>`)},
+		{"shape-only svg", ArtifactSVG, ArtifactSVG, []byte(`<svg><rect width="10" height="10"/></svg>`)},
+		{"image", ArtifactImage, ArtifactImage, []byte("\x89PNG\r\n\x1a\nnot words")},
+		{"label-free excalidraw", ArtifactExcalidraw, ArtifactExcalidraw, []byte(`{"elements":[{"type":"rectangle"}]}`)},
+		{"format change to image", ArtifactImage, ArtifactHTML, []byte(`<html><body><p>words</p></body></html>`)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.format, tc.data)
+			got, err := ArtifactBodyText("in."+tc.format, tc.format, tc.base, tc.data)
 			if err != nil || got != "" {
 				t.Errorf("ArtifactBodyText = %q, %v, want empty and nil", got, err)
 			}

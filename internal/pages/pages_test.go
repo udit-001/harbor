@@ -531,6 +531,27 @@ func TestCreateAndUpdateAllowInferredFormatWithNoText(t *testing.T) {
 	}
 }
 
+func TestUpdateReclassifiesToImageWithEmptyBody(t *testing.T) {
+	w, store, _ := newWriter(t)
+	ws := seedWorkspace(t, store, "ws")
+
+	if _, err := w.Create(Create{
+		Workspace: ws, Title: "shot", Source: "/src/shot.html",
+		Format: "html", Data: html("old body"),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	image := "image"
+	page, err := w.Update(Update{Slug: "shot", Format: &image})
+	if err != nil {
+		t.Fatalf("reclassify to image: %v", err)
+	}
+	if page.Format != image || page.BodyText != "" {
+		t.Fatalf("updated page = %+v, want image with empty body", page)
+	}
+}
+
 func TestUpdateRefusesReclassifyImageIntoPdf(t *testing.T) {
 	w, store, _ := newWriter(t)
 	ws := seedWorkspace(t, store, "ws")

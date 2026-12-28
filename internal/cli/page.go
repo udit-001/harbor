@@ -76,8 +76,8 @@ distinct handle instead of changing the title.
 
 A --format that differs from the format Harbor infers is refused when it
 extracts no text from the file's bytes: the page would import with an empty
-body and no searchable content. Omit --format when the extension already names
-the right format.
+body and no searchable content. Images are the exception; they carry no text.
+Omit --format when the extension already names the right format.
 
 Examples:
   harbor page add dashboard.html --workspace income-tracker --description "totals chart"
@@ -246,7 +246,7 @@ the stored bytes without a new file. The new file is copied into the managed
 store, its body text is re-indexed, and the old managed file is removed after
 the update commits. A --format that changes the format and extracts no text
 from the bytes is refused, so reclassification cannot empty the page's
-searchable body.
+searchable body. Images are the exception; they carry no text.
 
 Examples:
   harbor page update monthly-totals --description "revised chart"
