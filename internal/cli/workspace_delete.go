@@ -7,7 +7,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/mattn/go-isatty"
 	"github.com/spf13/cobra"
 	"github.com/udit-001/harbor/internal/db"
 	"github.com/udit-001/harbor/internal/serverid"
@@ -121,14 +120,6 @@ func confirmWorkspaceDelete(ws db.Workspace, in io.Reader, interactive bool) (bo
 		return true, nil
 	}
 	return false, nil
-}
-
-// stdinIsTerminal reports whether a human can answer a prompt. A pipe, a file,
-// or /dev/null cannot. Git Bash on Windows hands a Go program a Cygwin pty,
-// which Windows reports as a pipe, so it needs the second check.
-func stdinIsTerminal() bool {
-	fd := os.Stdin.Fd()
-	return isatty.IsTerminal(fd) || isatty.IsCygwinTerminal(fd)
 }
 
 func init() {

@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -62,8 +61,9 @@ func uninstallAll(installed []skillLocation) error {
 	for _, loc := range installed {
 		fmt.Printf("    %s\n", formatLocationLine(loc))
 	}
-	fmt.Printf("\n  Remove all %d? [y/N] ", len(installed))
-	if !promptYes() {
+	if !defaultPrompter().yesNo(
+		fmt.Sprintf("\n  Remove all %d? [y/N] ", len(installed)),
+		"Run in a terminal to confirm.", false) {
 		fmt.Println("  Cancelled.")
 		return nil
 	}
@@ -93,11 +93,12 @@ func uninstallInteractive(installed []skillLocation) error {
 		fmt.Printf("    %d. %s\n", i+1, formatLocationLine(loc))
 	}
 	fmt.Println()
-	fmt.Print("  Remove which? (comma-separated numbers, 'all', or 0 to cancel)\n  > ")
-
-	reader := bufio.NewReader(os.Stdin)
-	input, _ := reader.ReadString('\n')
-	input = strings.TrimSpace(strings.ToLower(input))
+	p := defaultPrompter()
+	input, ok := p.line("  Remove which? (comma-separated numbers, 'all', or 0 to cancel)\n  > ")
+	if !ok {
+		fmt.Println("  Cancelled. Run in a terminal to choose.")
+		return nil
+	}
 
 	if input == "" || input == "0" {
 		fmt.Println("  Cancelled.")

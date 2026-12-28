@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"io/fs"
 	"os"
@@ -197,12 +196,15 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 
 	nonInteractive := all || agentsOnly || claudeOnly
 
+	p := defaultPrompter()
 	detected := detectProviders()
 	if len(detected) == 0 {
 		if !nonInteractive {
 			fmt.Println()
-			fmt.Print("  No AI coding agent detected. Install the harbor skills anyway? [y/N] ")
-			if !promptYes() {
+			ok := p.yesNo(
+				"  No AI coding agent detected. Install the harbor skills anyway? [y/N] ",
+				"Install on purpose with: harbor skills install --all", false)
+			if !ok {
 				return nil
 			}
 		}
@@ -237,9 +239,9 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 		if len(avail) <= 1 {
 			selectedFamilies = avail
 		} else {
-			selectedFamilies = promptFamilySelect(avail)
-			if selectedFamilies == nil {
-				fmt.Println("  Cancelled.")
+			var cancelled bool
+			selectedFamilies, cancelled = promptFamilySelect(avail, p)
+			if cancelled {
 				return nil
 			}
 		}
@@ -247,9 +249,8 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 
 	if !nonInteractive && !project {
 		var cancelled bool
-		project, cancelled = promptInstallScope(selectedFamilies)
+		project, cancelled = promptInstallScope(selectedFamilies, p)
 		if cancelled {
-			fmt.Println("  Cancelled.")
 			return nil
 		}
 	}
@@ -257,53 +258,57 @@ func runSkillsInstall(cmd *cobra.Command, args []string) error {
 	return installFamilies(selectedFamilies, project)
 }
 
-func promptFamilySelect(avail []installFamily) []installFamily {
-	fmt.Println()
-	fmt.Println("  Install to:")
-	fmt.Printf("    1. Both           — %s, %s\n", familyGlobalDir(families[0]), familyGlobalDir(families[1]))
-	fmt.Printf("    2. Standard only  — %s  (%s)\n", familyGlobalDir(families[0]), strings.Join(families[0].readers, ", "))
-	fmt.Printf("    3. Claude only    — %s  (%s)\n", familyGlobalDir(families[1]), strings.Join(families[1].readers, ", "))
-	fmt.Println("    0. Cancel")
-	fmt.Println()
-	fmt.Print("  Enter number [1]: ")
+func promptFamilySelect(avail []installFamily, p prompter) ([]installFamily, bool) {
+	fmt.Fprintln(p.out)
+	fmt.Fprintln(p.out, "  Install to:")
+	fmt.Fprintf(p.out, "    1. Both           — %s, %s\n", familyGlobalDir(families[0]), familyGlobalDir(families[1]))
+	fmt.Fprintf(p.out, "    2. Standard only  — %s  (%s)\n", familyGlobalDir(families[0]), strings.Join(families[0].readers, ", "))
+	fmt.Fprintf(p.out, "    3. Claude only    — %s  (%s)\n", familyGlobalDir(families[1]), strings.Join(families[1].readers, ", "))
+	fmt.Fprintln(p.out, "    0. Cancel")
+	fmt.Fprintln(p.out)
 
-	reader := bufio.NewReader(os.Stdin)
-	input, _ := reader.ReadString('\n')
-	input = strings.TrimSpace(input)
+	input, ok := p.line("  Enter number [1]: ")
+	if !ok {
+		fmt.Fprintln(p.out, "  Cancelled. Pass --all, --agents-only, or --claude-only to skip the prompt.")
+		return nil, true
+	}
 
 	switch input {
 	case "0":
-		return nil
+		fmt.Fprintln(p.out, "  Cancelled.")
+		return nil, true
 	case "2":
-		return []installFamily{families[0]}
+		return []installFamily{families[0]}, false
 	case "3":
-		return []installFamily{families[1]}
+		return []installFamily{families[1]}, false
 	default:
-		return avail
+		return avail, false
 	}
 }
 
-func promptInstallScope(selectedFamilies []installFamily) (bool, bool) {
+func promptInstallScope(selectedFamilies []installFamily, p prompter) (bool, bool) {
 	globalDirs := make([]string, len(selectedFamilies))
 	projectDirs := make([]string, len(selectedFamilies))
 	for i, f := range selectedFamilies {
 		globalDirs[i] = familyGlobalDir(f)
 		projectDirs[i] = "./" + f.subdir
 	}
-	fmt.Println()
-	fmt.Println("  Scope:")
-	fmt.Printf("    1. Globally     — %s\n", strings.Join(globalDirs, ", "))
-	fmt.Printf("    2. This project — %s\n", strings.Join(projectDirs, ", "))
-	fmt.Println("    0. Cancel")
-	fmt.Println()
-	fmt.Print("  Enter number [1]: ")
+	fmt.Fprintln(p.out)
+	fmt.Fprintln(p.out, "  Scope:")
+	fmt.Fprintf(p.out, "    1. Globally     — %s\n", strings.Join(globalDirs, ", "))
+	fmt.Fprintf(p.out, "    2. This project — %s\n", strings.Join(projectDirs, ", "))
+	fmt.Fprintln(p.out, "    0. Cancel")
+	fmt.Fprintln(p.out)
 
-	reader := bufio.NewReader(os.Stdin)
-	input, _ := reader.ReadString('\n')
-	input = strings.TrimSpace(input)
+	input, ok := p.line("  Enter number [1]: ")
+	if !ok {
+		fmt.Fprintln(p.out, "  Cancelled. Run in a terminal to choose, or pass --project for this project.")
+		return false, true
+	}
 
 	switch input {
 	case "0":
+		fmt.Fprintln(p.out, "  Cancelled.")
 		return false, true
 	case "2":
 		return true, false
@@ -502,15 +507,11 @@ func offerSkillInstall() {
 	}
 	fmt.Println()
 	names := make([]string, len(detected))
-	for i, p := range detected {
-		names[i] = p.name
+	for i, d := range detected {
+		names[i] = d.name
 	}
-	if len(detected) == 1 {
-		fmt.Printf("  Detected %s — install the harbor skill? [Y/n] ", detected[0].name)
-	} else {
-		fmt.Printf("  Detected %s — install the harbor skill? [Y/n] ", strings.Join(names, ", "))
-	}
-	if !promptDefaultYes() {
+	question := fmt.Sprintf("  Detected %s — install the harbor skill? [Y/n] ", strings.Join(names, ", "))
+	if !defaultPrompter().yesNo(question, "Install it on purpose with: harbor skills install", true) {
 		return
 	}
 	installFamilies(avail, false)
@@ -538,8 +539,9 @@ func offerSkillUpgrade() {
 	for _, o := range outdated {
 		fmt.Printf("    ⚠ %s\n", formatLocationLine(o))
 	}
-	fmt.Print("  Update them? [Y/n] ")
-	if promptDefaultYes() {
+	if defaultPrompter().yesNo(
+		"  Update them? [Y/n] ",
+		"Update them on purpose with: harbor skills install", true) {
 		for _, o := range outdated {
 			n, err := installAllSkills(o.dir)
 			if err != nil {
@@ -561,22 +563,6 @@ func formatLocationLine(loc skillLocation) string {
 		parts = append(parts, "[unmanaged]")
 	}
 	return strings.Join(parts, " ")
-}
-
-// --- Prompts ---
-
-func promptYes() bool {
-	reader := bufio.NewReader(os.Stdin)
-	answer, _ := reader.ReadString('\n')
-	answer = strings.TrimSpace(strings.ToLower(answer))
-	return answer == "y" || answer == "yes"
-}
-
-func promptDefaultYes() bool {
-	reader := bufio.NewReader(os.Stdin)
-	answer, _ := reader.ReadString('\n')
-	answer = strings.TrimSpace(strings.ToLower(answer))
-	return answer == "" || answer == "y" || answer == "yes"
 }
 
 func printNextSteps() {
